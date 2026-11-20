@@ -9,6 +9,10 @@ import type {
   TrackImportResponse,
   PlaylistListResponse,
   WaveformResponse,
+  TransitionPlan,
+  TransitionPlanRequest,
+  CompatibilityItem,
+  TransitionHistoryItem,
 } from '../types';
 
 const api = axios.create({
@@ -113,3 +117,37 @@ export async function getWaveform(trackId: number): Promise<WaveformResponse> {
   const { data } = await api.get<WaveformResponse>(`/tracks/${trackId}/waveform`);
   return data;
 }
+
+// ── Transitions ──────────────────────────────────────────────────────────────
+
+export async function planTransition(payload: TransitionPlanRequest): Promise<TransitionPlan> {
+  const { data } = await api.post<TransitionPlan>('/transitions/plan', payload);
+  return data;
+}
+
+export async function getTrackRecommendations(trackId: number, limit = 8): Promise<CompatibilityItem[]> {
+  const { data } = await api.get<CompatibilityItem[]>(`/transitions/recommendations/${trackId}`, {
+    params: { limit },
+  });
+  return data;
+}
+
+export async function recordTransitionHistory(payload: {
+  from_track_id: number;
+  to_track_id: number;
+  transition_score?: number | null;
+  transition_duration?: number | null;
+  transition_type?: string | null;
+  user_rating?: number | null;
+}): Promise<TransitionHistoryItem> {
+  const { data } = await api.post<TransitionHistoryItem>('/transitions/history', payload);
+  return data;
+}
+
+export async function getTransitionHistory(limit = 20): Promise<TransitionHistoryItem[]> {
+  const { data } = await api.get<TransitionHistoryItem[]>('/transitions/history', {
+    params: { limit },
+  });
+  return data;
+}
+

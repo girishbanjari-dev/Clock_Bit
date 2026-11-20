@@ -5,10 +5,11 @@
  * sample-accurate scheduler, and master output routing.
  */
 
-import type { Track } from '../types';
+import type { Track, TransitionPlan } from '../types';
 import { AudioDeck } from './AudioDeck';
 import { CrossfadeEngine } from './CrossfadeEngine';
 import { AudioScheduler } from './AudioScheduler';
+import { BeatSynchronizer } from './BeatSynchronizer';
 
 export class AudioEngine {
   private static instance: AudioEngine | null = null;
@@ -21,6 +22,7 @@ export class AudioEngine {
   public deckB: AudioDeck;
   public crossfader: CrossfadeEngine;
   public scheduler: AudioScheduler;
+  public synchronizer: BeatSynchronizer;
 
   private crossfadeGainA: GainNode;
   private crossfadeGainB: GainNode;
@@ -65,9 +67,15 @@ export class AudioEngine {
     this.deckA.outputNode.connect(this.crossfadeGainA);
     this.deckB.outputNode.connect(this.crossfadeGainB);
 
-    // Initialize Crossfader and Scheduler
+    // Initialize Crossfader, Scheduler, and Beat Synchronizer
     this.crossfader = new CrossfadeEngine(this.crossfadeGainA, this.crossfadeGainB, this.audioContext);
     this.scheduler = new AudioScheduler(this.audioContext);
+    this.synchronizer = new BeatSynchronizer(
+      this.deckA,
+      this.deckB,
+      this.crossfader,
+      this.scheduler
+    );
 
     this.setupDeckSync();
   }
@@ -218,6 +226,25 @@ export class AudioEngine {
         if (onComplete) onComplete();
       }
     );
+  }
+
+  /**
+   * Execute an automated transition guided by an intelligent TransitionPlan.
+   */
+  public async executeSmartTransition(
+    plan: TransitionPlan,
+    onComplete?: () => void
+  ): Promise<void> {
+    if (this.isTransitioning) return;
+    this.isTransitioning = true;
+
+    await this.resumeContext();
+
+    await this.synchronizer.executeTransition(plan, this.activeDeckId, () => {
+      this.activeDeckId = this.activeDeckId === 'A' ? 'B' : 'A';
+      this.isTransitioning = false;
+      if (onComplete) onComplete();
+    });
   }
 
   public setCrossfadePosition(pos: number): void {

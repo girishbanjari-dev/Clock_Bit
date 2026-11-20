@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { Track, PlayerMode } from '../types';
+import type { Track, PlayerMode, TransitionPlan, CompatibilityItem } from '../types';
 import { audioEngine } from '../audio/AudioEngine';
+import { planTransition, getTrackRecommendations, recordTransitionHistory } from '../services/api';
 
 export interface DeckState {
   id: 'A' | 'B';
@@ -54,6 +55,15 @@ interface PlayerState {
   loadTrackToDeck: (deckId: 'A' | 'B', track: Track) => Promise<void>;
   deckCue: (deckId: 'A' | 'B') => void;
   deckTogglePlay: (deckId: 'A' | 'B') => Promise<void>;
+
+  // Phase 5: Intelligent Transitions
+  transitionPlan: TransitionPlan | null;
+  isPlanning: boolean;
+  recommendations: CompatibilityItem[];
+  fetchTransitionPlan: (style?: 'smooth' | 'balanced' | 'energetic') => Promise<void>;
+  executeSmartTransition: () => Promise<void>;
+  fetchRecommendations: () => Promise<void>;
+  clearTransitionPlan: () => void;
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
@@ -137,6 +147,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       playbackRate: 1.0,
       eq: { low: 0, mid: 0, high: 0 },
     },
+
+    // Phase 5: Intelligent Transitions State
+    transitionPlan: null,
+    isPlanning: false,
+    recommendations: [],
 
     play: async (track?: Track, queue?: Track[]) => {
       const state = get();
@@ -384,6 +399,86 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       } else {
         await deck.play();
       }
+    },
+
+    // ── Phase 5 Transitions ──────────────────────────────────────────────────
+
+    fetchTransitionPlan: async (style = 'balanced') => {
+      const { deckA, deckB, activeDeckId } = get();
+      const outgoing = activeDeckId === 'A' ? deckA.track : deckB.track;
+      const incoming = activeDeckId === 'A' ? deckB.track : deckA.track;
+
+      if (!outgoing || !incoming) {
+        set({ transitionPlan: null });
+        return;
+      }
+
+      set({ isPlanning: true });
+      try {
+        const plan = await planTransition({
+          from_track_id: outgoing.id,
+          to_track_id: incoming.id,
+          style,
+          bass_management: true,
+          vocal_protection: true,
+        });
+        set({ transitionPlan: plan, isPlanning: false });
+      } catch (err) {
+        console.error('Failed to compute transition plan:', err);
+        set({ isPlanning: false });
+      }
+    },
+
+    executeSmartTransition: async () => {
+      const { transitionPlan, isCrossfading } = get();
+      if (!transitionPlan || isCrossfading) return;
+
+      set({ isCrossfading: true });
+      try {
+        await audioEngine.executeSmartTransition(transitionPlan, () => {
+          const newActive = audioEngine.activeDeckId;
+          const nextTrack = newActive === 'A' ? get().deckA.track : get().deckB.track;
+
+          set({
+            activeDeckId: newActive,
+            isCrossfading: false,
+            currentTrack: nextTrack,
+            transitionPlan: null,
+          });
+
+          // Record transition history in background
+          void recordTransitionHistory({
+            from_track_id: transitionPlan.from_track_id,
+            to_track_id: transitionPlan.to_track_id,
+            transition_score: transitionPlan.overall_score,
+            transition_duration: transitionPlan.duration,
+            transition_type: transitionPlan.transition_type,
+          });
+        });
+      } catch (err) {
+        console.error('Smart transition execution failed:', err);
+        set({ isCrossfading: false });
+      }
+    },
+
+    fetchRecommendations: async () => {
+      const { activeDeckId, deckA, deckB } = get();
+      const activeTrack = activeDeckId === 'A' ? deckA.track : deckB.track;
+      if (!activeTrack) {
+        set({ recommendations: [] });
+        return;
+      }
+
+      try {
+        const recs = await getTrackRecommendations(activeTrack.id, 6);
+        set({ recommendations: recs });
+      } catch (err) {
+        console.error('Failed to load track recommendations:', err);
+      }
+    },
+
+    clearTransitionPlan: () => {
+      set({ transitionPlan: null });
     },
   };
 });

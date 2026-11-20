@@ -103,3 +103,83 @@ export interface Notification {
 }
 
 export type ActiveView = 'dashboard' | 'library' | 'playlists' | 'automix' | 'settings';
+
+// ── Transition Types ──────────────────────────────────────────────────────────
+
+export interface TransitionScoreBreakdown {
+  bpm_score: number;
+  harmonic_score: number;
+  phrase_score: number;
+  energy_score: number;
+  vocal_score: number;
+}
+
+export interface EQDeckSettings {
+  low: number;
+  mid: number;
+  high: number;
+}
+
+export interface EQAutomationPoint {
+  time_offset: number;
+  deck_a: EQDeckSettings;
+  deck_b: EQDeckSettings;
+}
+
+export interface TransitionPlan {
+  from_track_id: number;
+  from_track_title: string;
+  from_track_artist?: string | null;
+  to_track_id: number;
+  to_track_title: string;
+  to_track_artist?: string | null;
+  overall_score: number;
+  rating: 'EXCELLENT' | 'GREAT' | 'GOOD' | 'FAIR' | 'POOR';
+  scores: TransitionScoreBreakdown;
+  transition_type: string;
+  eq_strategy: string;
+  duration: number;
+  outgoing_start_cue: number;
+  incoming_start_cue: number;
+  tempo_adjustment: number;
+  camelot_outgoing: string;
+  camelot_incoming: string;
+  eq_automation: EQAutomationPoint[];
+  recommendations: string[];
+}
+
+export interface TransitionPlanRequest {
+  from_track_id: number;
+  to_track_id: number;
+  style?: 'smooth' | 'balanced' | 'energetic';
+  target_duration?: number;
+  bass_management?: boolean;
+  vocal_protection?: boolean;
+}
+
+export interface CompatibilityItem {
+  track_id: number;
+  title: string;
+  artist?: string | null;
+  bpm?: number | null;
+  camelot_key?: string | null;
+  energy?: number | null;
+  overall_score: number;
+  rating: string;
+  tempo_adjustment: number;
+  recommendation: string;
+}
+
+export interface TransitionHistoryItem {
+  id: number;
+  from_track_id: number;
+  from_track_title: string;
+  to_track_id: number;
+  to_track_title: string;
+  transition_score?: number | null;
+  transition_duration?: number | null;
+  transition_type?: string | null;
+  user_rating?: number | null;
+  created_at: string;
+}
+

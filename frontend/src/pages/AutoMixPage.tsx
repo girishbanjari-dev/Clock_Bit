@@ -11,6 +11,8 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { DeckCard } from '../components/dj/DeckCard';
 import { MixerSection } from '../components/dj/MixerSection';
+import { TransitionPlanCard } from '../components/dj/TransitionPlanCard';
+import { TrackRecommendationsCard } from '../components/dj/TrackRecommendationsCard';
 
 export function AutoMixPage() {
   const { deckA, deckB, loadTrackToDeck } = usePlayerStore();
@@ -76,6 +78,12 @@ export function AutoMixPage() {
             oppositeBpm={deckA.track?.bpm}
           />
         </div>
+      </div>
+
+      {/* Phase 5: Intelligent Transitions & Recommendations */}
+      <div className="space-y-6">
+        <TransitionPlanCard />
+        <TrackRecommendationsCard />
       </div>
     </div>
   );
