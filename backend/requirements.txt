@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+librosa
+numpy
+scipy
+soundfile
+python-multipart
+sqlalchemy
+pydantic-settings
+aiofiles
+pytest
+httpx

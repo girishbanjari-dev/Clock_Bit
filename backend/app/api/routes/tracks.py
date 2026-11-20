@@ -1,0 +1,194 @@
+"""Track CRUD endpoints."""
+
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database.connection import get_db
+from app.database.models import Track
+from app.api.schemas.tracks import (
+    TrackDeleteResponse,
+    TrackImportResponse,
+    TrackListResponse,
+    TrackResponse,
+)
+from app.services.track_service import (
+    compute_file_hash,
+    delete_track_file,
+    extract_title_from_filename,
+    save_uploaded_file,
+    validate_file_extension,
+    validate_file_size,
+)
+
+router = APIRouter(prefix="/api/tracks", tags=["tracks"])
+
+
+@router.post("/import", response_model=TrackImportResponse, status_code=201)
+async def import_track(
+    file: UploadFile = File(..., description="Audio file to import"),
+    db: Session = Depends(get_db),
+) -> TrackImportResponse:
+    """Import a local audio file into the library.
+
+    Validates file format and size, computes a SHA-256 hash to detect
+    duplicates, saves the file to storage, and creates a database record.
+
+    Args:
+        file: The uploaded audio file.
+        db: Database session.
+
+    Returns:
+        Import confirmation with the new track record.
+    """
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Filename is required.")
+
+    # Validate extension
+    try:
+        extension = validate_file_extension(file.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    # Read all content to determine size
+    content = await file.read()
+    file_size = len(content)
+    await file.seek(0)
+
+    # Validate size
+    try:
+        validate_file_size(file_size)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc))
+
+    # Compute hash for duplicate detection
+    file_hash = await compute_file_hash(file)
+
+    # Check for duplicate
+    existing = db.query(Track).filter(Track.file_hash == file_hash).first()
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This file has already been imported as '{existing.title}' (ID: {existing.id}).",
+        )
+
+    # Save file
+    saved_path = await save_uploaded_file(file, file_hash, extension)
+
+    # Extract metadata from filename
+    title = extract_title_from_filename(file.filename)
+
+    # Create database record
+    track = Track(
+        title=title,
+        artist=None,
+        album=None,
+        file_path=str(saved_path),
+        duration=None,  # Will be populated by analysis in Phase 3
+        format=extension,
+        file_size=file_size,
+        file_hash=file_hash,
+    )
+    db.add(track)
+    db.commit()
+    db.refresh(track)
+
+    return TrackImportResponse(
+        message=f"Track '{title}' imported successfully.",
+        track=TrackResponse.model_validate(track),
+    )
+
+
+@router.get("", response_model=TrackListResponse)
+async def list_tracks(
+    search: str | None = Query(None, description="Search tracks by title or artist"),
+    format: str | None = Query(None, description="Filter by audio format"),
+    skip: int = Query(0, ge=0, description="Number of records to skip"),
+    limit: int = Query(50, ge=1, le=200, description="Maximum number of records to return"),
+    db: Session = Depends(get_db),
+) -> TrackListResponse:
+    """List all tracks with optional search and filtering.
+
+    Args:
+        search: Optional search term to filter by title or artist.
+        format: Optional format filter (mp3, wav, flac).
+        skip: Pagination offset.
+        limit: Pagination page size.
+        db: Database session.
+
+    Returns:
+        Paginated list of tracks and total count.
+    """
+    query = db.query(Track)
+
+    if search:
+        pattern = f"%{search}%"
+        query = query.filter(
+            or_(
+                Track.title.ilike(pattern),
+                Track.artist.ilike(pattern),
+            )
+        )
+
+    if format:
+        query = query.filter(Track.format == format.lower())
+
+    total = query.count()
+    tracks = query.order_by(Track.created_at.desc()).offset(skip).limit(limit).all()
+
+    return TrackListResponse(
+        tracks=[TrackResponse.model_validate(t) for t in tracks],
+        total=total,
+    )
+
+
+@router.get("/{track_id}", response_model=TrackResponse)
+async def get_track(
+    track_id: int,
+    db: Session = Depends(get_db),
+) -> TrackResponse:
+    """Get details for a single track.
+
+    Args:
+        track_id: ID of the track.
+        db: Database session.
+
+    Returns:
+        Track details.
+    """
+    track = db.query(Track).filter(Track.id == track_id).first()
+    if not track:
+        raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
+    return TrackResponse.model_validate(track)
+
+
+@router.delete("/{track_id}", response_model=TrackDeleteResponse)
+async def delete_track(
+    track_id: int,
+    db: Session = Depends(get_db),
+) -> TrackDeleteResponse:
+    """Delete a track and its associated file.
+
+    Args:
+        track_id: ID of the track to delete.
+        db: Database session.
+
+    Returns:
+        Deletion confirmation.
+    """
+    track = db.query(Track).filter(Track.id == track_id).first()
+    if not track:
+        raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
+
+    # Delete the physical file
+    delete_track_file(track.file_path)
+
+    # Delete the database record (cascades to analysis, playlist entries, transitions)
+    db.delete(track)
+    db.commit()
+
+    return TrackDeleteResponse(
+        message=f"Track '{track.title}' deleted successfully.",
+        track_id=track_id,
+    )

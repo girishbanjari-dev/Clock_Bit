@@ -1,0 +1,58 @@
+"""Pydantic schemas for Track models."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+# --- Request Schemas ---
+
+
+class TrackBase(BaseModel):
+    """Base schema for track data."""
+
+    title: str = Field(..., min_length=1, max_length=500, description="Track title")
+    artist: str | None = Field(None, max_length=500, description="Track artist")
+    album: str | None = Field(None, max_length=500, description="Track album")
+
+
+# --- Response Schemas ---
+
+
+class TrackResponse(BaseModel):
+    """Full track response returned by the API."""
+
+    id: int
+    title: str
+    artist: str | None
+    album: str | None
+    file_path: str
+    duration: float | None
+    format: str
+    file_size: int
+    file_hash: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TrackListResponse(BaseModel):
+    """Paginated list of tracks."""
+
+    tracks: list[TrackResponse]
+    total: int
+
+
+class TrackImportResponse(BaseModel):
+    """Response after importing a track."""
+
+    message: str
+    track: TrackResponse
+
+
+class TrackDeleteResponse(BaseModel):
+    """Response after deleting a track."""
+
+    message: str
+    track_id: int

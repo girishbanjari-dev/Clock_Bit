@@ -1,0 +1,97 @@
+import axios from 'axios';
+import type {
+  Track,
+  TrackAnalysis,
+  Playlist,
+  CreatePlaylistPayload,
+  HealthResponse,
+  TrackListResponse,
+  TrackImportResponse,
+  PlaylistListResponse,
+} from '../types';
+
+const api = axios.create({
+  baseURL: '/api',
+  headers: { 'Content-Type': 'application/json' },
+});
+
+function normalizeTrack(raw: Track): Track {
+  return {
+    ...raw,
+    filePath: raw.filePath || raw.file_path || '',
+    fileSize: raw.fileSize ?? raw.file_size ?? 0,
+    fileHash: raw.fileHash || raw.file_hash || '',
+    duration: raw.duration ?? 0,
+    artist: raw.artist || 'Unknown Artist',
+    album: raw.album || 'Unknown Album',
+    createdAt: raw.createdAt || raw.created_at || '',
+    updatedAt: raw.updatedAt || raw.updated_at || '',
+  };
+}
+
+// ── Health ───────────────────────────────────────────────────────────────────
+
+export async function getHealth(): Promise<HealthResponse> {
+  const { data } = await api.get<HealthResponse>('/health');
+  return data;
+}
+
+// ── Tracks ───────────────────────────────────────────────────────────────────
+
+export async function importTrack(file: File): Promise<Track> {
+  const form = new FormData();
+  form.append('file', file);
+  const { data } = await api.post<TrackImportResponse>('/tracks/import', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return normalizeTrack(data.track);
+}
+
+export async function getTracks(search?: string): Promise<Track[]> {
+  const { data } = await api.get<TrackListResponse>('/tracks', {
+    params: search ? { search } : undefined,
+  });
+  return (data.tracks || []).map(normalizeTrack);
+}
+
+export async function getTrack(id: number): Promise<Track> {
+  const { data } = await api.get<Track>(`/tracks/${id}`);
+  return normalizeTrack(data);
+}
+
+export async function deleteTrack(id: number): Promise<void> {
+  await api.delete(`/tracks/${id}`);
+}
+
+// ── Playlists ────────────────────────────────────────────────────────────────
+
+export async function createPlaylist(payload: CreatePlaylistPayload): Promise<Playlist> {
+  const { data } = await api.post<Playlist>('/playlists', payload);
+  return data;
+}
+
+export async function getPlaylists(): Promise<Playlist[]> {
+  const { data } = await api.get<PlaylistListResponse>('/playlists');
+  return data.playlists || [];
+}
+
+export async function getPlaylist(id: number): Promise<Playlist> {
+  const { data } = await api.get<Playlist>(`/playlists/${id}`);
+  return data;
+}
+
+export async function addTrackToPlaylist(playlistId: number, trackId: number): Promise<void> {
+  await api.post(`/playlists/${playlistId}/tracks`, { track_id: trackId });
+}
+
+// ── Analysis ─────────────────────────────────────────────────────────────────
+
+export async function analyzeTrack(id: number): Promise<{ message: string }> {
+  const { data } = await api.post<{ message: string }>(`/tracks/${id}/analyze`);
+  return data;
+}
+
+export async function getTrackAnalysis(id: number): Promise<TrackAnalysis> {
+  const { data } = await api.get<TrackAnalysis>(`/tracks/${id}/analysis`);
+  return data;
+}
