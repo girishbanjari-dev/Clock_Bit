@@ -33,6 +33,10 @@ class TrackResponse(BaseModel):
     file_hash: str
     created_at: datetime
     updated_at: datetime
+    bpm: float | None = None
+    musical_key: str | None = None
+    energy: float | None = None
+    analysis_status: str | None = None
 
     model_config = {"from_attributes": True}
 

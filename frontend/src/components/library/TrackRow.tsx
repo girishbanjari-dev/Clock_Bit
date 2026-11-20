@@ -1,22 +1,17 @@
 import { useState, useRef, useEffect } from 'react';
-import { Play, Pause, Trash2, Plus, ListMusic, Check } from 'lucide-react';
+import { Play, Pause, Trash2, Plus, ListMusic, Check, Sparkles } from 'lucide-react';
 import type { Track } from '../../types';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlaylistStore } from '../../stores/usePlaylistStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { analyzeTrack } from '../../services/api';
 
 function fmtDuration(s?: number | null): string {
   if (!s || s <= 0) return '—';
   const m = Math.floor(s / 60);
   const sec = Math.floor(s % 60);
   return `${m}:${sec.toString().padStart(2, '0')}`;
-}
-
-function fmtSize(bytes?: number | null): string {
-  if (!bytes) return '—';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 interface TrackRowProps {
@@ -83,6 +78,21 @@ export function TrackRow({ track, allTracks, index }: TrackRowProps) {
     }
   };
 
+  const handleAnalyze = async () => {
+    try {
+      await analyzeTrack(track.id);
+      addNotification({
+        message: `Analysis queued for "${track.title}"`,
+        type: 'info',
+      });
+    } catch {
+      addNotification({
+        message: `Failed to queue analysis`,
+        type: 'error',
+      });
+    }
+  };
+
   return (
     <tr
       className={`group border-b border-white/5 transition-colors ${
@@ -109,7 +119,7 @@ export function TrackRow({ track, allTracks, index }: TrackRowProps) {
       <td className="py-3 px-4">
         <div className="flex items-center gap-2">
           {index !== undefined && (
-            <span className="text-xs text-zinc-500 w-5 text-right">{index + 1}</span>
+            <span className="text-xs text-zinc-500 w-5 text-right font-mono">{index + 1}</span>
           )}
           <div className="min-w-0">
             <p className={`text-sm font-medium truncate ${isCurrent ? 'text-indigo-400 font-semibold' : ''}`}>
@@ -119,14 +129,62 @@ export function TrackRow({ track, allTracks, index }: TrackRowProps) {
           </div>
         </div>
       </td>
-      <td className="py-3 px-4 text-xs text-zinc-400 truncate max-w-[150px]">{track.album || '—'}</td>
+
+      {/* BPM & Musical Key */}
+      <td className="py-3 px-4">
+        {track.bpm ? (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold">
+              {Math.round(track.bpm)} BPM
+            </span>
+            {track.musicalKey && (
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 font-semibold">
+                {track.musicalKey}
+              </span>
+            )}
+          </div>
+        ) : (
+          <button
+            onClick={() => void handleAnalyze()}
+            className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-indigo-400 bg-white/5 hover:bg-indigo-500/10 px-2 py-1 rounded-md transition-colors cursor-pointer"
+            title="Start audio intelligence analysis"
+          >
+            <Sparkles size={12} className="text-indigo-400" />
+            Analyze
+          </button>
+        )}
+      </td>
+
+      {/* Energy Level */}
+      <td className="py-3 px-4">
+        {track.energy !== undefined && track.energy !== null ? (
+          <div className="flex items-center gap-2">
+            <div className="w-16 h-1.5 bg-white/10 rounded-full overflow-hidden">
+              <div
+                className="h-full gradient-accent rounded-full"
+                style={{ width: `${Math.min(100, Math.max(5, track.energy))}%` }}
+              />
+            </div>
+            <span className="text-xs text-zinc-400 font-mono tabular-nums">
+              {Math.round(track.energy)}%
+            </span>
+          </div>
+        ) : (
+          <span className="text-xs text-zinc-600">—</span>
+        )}
+      </td>
+
+      {/* Duration */}
       <td className="py-3 px-4 text-xs text-zinc-400 tabular-nums">{fmtDuration(track.duration)}</td>
+
+      {/* Format */}
       <td className="py-3 px-4">
         <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/5 text-zinc-400">
           {track.format}
         </span>
       </td>
-      <td className="py-3 px-4 text-xs text-zinc-500 tabular-nums">{fmtSize(track.fileSize)}</td>
+
+      {/* Actions */}
       <td className="py-3 px-4 w-24">
         <div className="flex items-center gap-2 justify-end relative" ref={menuRef}>
           {/* Add to Playlist button */}

@@ -8,6 +8,7 @@ import type {
   TrackListResponse,
   TrackImportResponse,
   PlaylistListResponse,
+  WaveformResponse,
 } from '../types';
 
 const api = axios.create({
@@ -26,6 +27,10 @@ function normalizeTrack(raw: Track): Track {
     album: raw.album || 'Unknown Album',
     createdAt: raw.createdAt || raw.created_at || '',
     updatedAt: raw.updatedAt || raw.updated_at || '',
+    bpm: raw.bpm ?? null,
+    musicalKey: raw.musicalKey || raw.musical_key || null,
+    energy: raw.energy ?? null,
+    analysisStatus: raw.analysisStatus || raw.analysis_status || 'pending',
   };
 }
 
@@ -101,5 +106,10 @@ export async function analyzeTrack(id: number): Promise<{ message: string }> {
 
 export async function getTrackAnalysis(id: number): Promise<TrackAnalysis> {
   const { data } = await api.get<TrackAnalysis>(`/tracks/${id}/analysis`);
+  return data;
+}
+
+export async function getWaveform(trackId: number): Promise<WaveformResponse> {
+  const { data } = await api.get<WaveformResponse>(`/tracks/${trackId}/waveform`);
   return data;
 }

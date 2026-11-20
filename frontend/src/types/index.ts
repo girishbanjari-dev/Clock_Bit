@@ -17,6 +17,19 @@ export interface Track {
   updated_at?: string;
   createdAt?: string;
   updatedAt?: string;
+  bpm?: number | null;
+  musical_key?: string | null;
+  musicalKey?: string | null;
+  energy?: number | null;
+  analysis_status?: string | null;
+  analysisStatus?: string | null;
+}
+
+export interface WaveformResponse {
+  track_id: number;
+  duration: number;
+  num_peaks: number;
+  peaks: number[];
 }
 
 export interface TrackListResponse {

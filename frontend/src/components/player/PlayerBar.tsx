@@ -15,9 +15,9 @@ export function PlayerBar() {
   const { currentTrack, mode, setMode, isPlaying } = usePlayerStore();
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 h-20 bg-[#12121a]/95 backdrop-blur-xl border-t border-white/5 flex items-center px-4 z-40">
+    <div className="fixed bottom-0 left-0 right-0 h-24 bg-[#12121a]/95 backdrop-blur-xl border-t border-white/5 flex items-center px-4 z-40">
       {/* Track info */}
-      <div className="flex items-center gap-3 w-56 min-w-0">
+      <div className="flex items-center gap-3 w-64 min-w-0">
         <div
           className={`w-12 h-12 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
             currentTrack && isPlaying
@@ -31,6 +31,20 @@ export function PlayerBar() {
           <div className="min-w-0">
             <p className="text-sm font-medium truncate">{currentTrack.title}</p>
             <p className="text-xs text-zinc-500 truncate">{currentTrack.artist || 'Unknown Artist'}</p>
+            {(currentTrack.bpm || currentTrack.musicalKey) && (
+              <div className="flex items-center gap-1.5 mt-0.5">
+                {currentTrack.bpm && (
+                  <span className="text-[9px] font-mono px-1 rounded bg-indigo-500/15 text-indigo-300 font-semibold">
+                    {Math.round(currentTrack.bpm)} BPM
+                  </span>
+                )}
+                {currentTrack.musicalKey && (
+                  <span className="text-[9px] font-mono px-1 rounded bg-purple-500/15 text-purple-300 font-semibold">
+                    {currentTrack.musicalKey}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="min-w-0">

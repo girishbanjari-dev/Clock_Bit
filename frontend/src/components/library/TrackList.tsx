@@ -22,11 +22,11 @@ export function TrackList({ tracks }: TrackListProps) {
           <tr className="text-[11px] uppercase tracking-wider text-zinc-500 border-b border-white/5">
             <th className="py-2 px-4 w-12" />
             <th className="py-2 px-4">Title</th>
-            <th className="py-2 px-4">Album</th>
+            <th className="py-2 px-4">BPM / Key</th>
+            <th className="py-2 px-4">Energy</th>
             <th className="py-2 px-4">Duration</th>
             <th className="py-2 px-4">Format</th>
-            <th className="py-2 px-4">Size</th>
-            <th className="py-2 px-4 w-20" />
+            <th className="py-2 px-4 w-24 text-right">Actions</th>
           </tr>
         </thead>
         <tbody>

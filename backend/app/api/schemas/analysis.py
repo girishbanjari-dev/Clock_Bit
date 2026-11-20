@@ -30,3 +30,12 @@ class AnalysisQueuedResponse(BaseModel):
     message: str
     track_id: int
     status: str
+
+
+class WaveformResponse(BaseModel):
+    """Waveform peak data for frontend visualization."""
+
+    track_id: int
+    duration: float
+    num_peaks: int
+    peaks: list[float]

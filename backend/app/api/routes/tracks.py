@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import FileResponse
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.database.connection import get_db
@@ -29,8 +29,21 @@ from app.services.track_service import (
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
 
+def build_track_response(track: Track) -> TrackResponse:
+    """Build a TrackResponse and populate analysis metrics if available."""
+    res = TrackResponse.model_validate(track)
+    if track.analysis:
+        res.bpm = track.analysis.bpm
+        res.musical_key = track.analysis.musical_key
+        res.energy = track.analysis.energy
+        status_val = track.analysis.analysis_status
+        res.analysis_status = status_val.value if hasattr(status_val, "value") else str(status_val)
+    return res
+
+
 @router.post("/import", response_model=TrackImportResponse, status_code=201)
 async def import_track(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="Audio file to import"),
     db: Session = Depends(get_db),
 ) -> TrackImportResponse:
@@ -98,9 +111,13 @@ async def import_track(
     db.commit()
     db.refresh(track)
 
+    # Automatically queue Phase 3 audio analysis in background
+    from app.api.routes.analysis import run_analysis_task
+    background_tasks.add_task(run_analysis_task, track.id)
+
     return TrackImportResponse(
         message=f"Track '{meta['title']}' imported successfully.",
-        track=TrackResponse.model_validate(track),
+        track=build_track_response(track),
     )
 
 
@@ -124,7 +141,7 @@ async def list_tracks(
     Returns:
         Paginated list of tracks and total count.
     """
-    query = db.query(Track)
+    query = db.query(Track).options(joinedload(Track.analysis))
 
     if search:
         pattern = f"%{search}%"
@@ -142,7 +159,7 @@ async def list_tracks(
     tracks = query.order_by(Track.created_at.desc()).offset(skip).limit(limit).all()
 
     return TrackListResponse(
-        tracks=[TrackResponse.model_validate(t) for t in tracks],
+        tracks=[build_track_response(t) for t in tracks],
         total=total,
     )
 
@@ -161,10 +178,15 @@ async def get_track(
     Returns:
         Track details.
     """
-    track = db.query(Track).filter(Track.id == track_id).first()
+    track = (
+        db.query(Track)
+        .options(joinedload(Track.analysis))
+        .filter(Track.id == track_id)
+        .first()
+    )
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
-    return TrackResponse.model_validate(track)
+    return build_track_response(track)
 
 
 @router.get("/{track_id}/stream")
