@@ -1,30 +1,75 @@
 /**
- * AutoMix AI — Core Audio Engine
+ * AutoMix AI — Dual-Deck Audio Engine
  *
- * Manages audio streaming, hardware audio output, volume scaling,
- * seeking, and playback state synchronization with the Web Audio API.
+ * Coordinates Deck A and Deck B with 3-band EQs, Equal-Power Crossfader,
+ * sample-accurate scheduler, and master output routing.
  */
 
 import type { Track } from '../types';
+import { AudioDeck } from './AudioDeck';
+import { CrossfadeEngine } from './CrossfadeEngine';
+import { AudioScheduler } from './AudioScheduler';
 
 export class AudioEngine {
   private static instance: AudioEngine | null = null;
 
-  private audio: HTMLAudioElement;
-  private audioContext: AudioContext | null = null;
-  private gainNode: GainNode | null = null;
-  private isInitialized = false;
+  public audioContext: AudioContext;
+  public masterGain: GainNode;
+  public analyser: AnalyserNode;
 
-  // Listeners
-  private onTimeUpdateCallback: ((time: number, duration: number) => void) | null = null;
-  private onEndedCallback: (() => void) | null = null;
-  private onPlayStateChangeCallback: ((isPlaying: boolean) => void) | null = null;
-  private onErrorCallback: ((error: string) => void) | null = null;
+  public deckA: AudioDeck;
+  public deckB: AudioDeck;
+  public crossfader: CrossfadeEngine;
+  public scheduler: AudioScheduler;
+
+  private crossfadeGainA: GainNode;
+  private crossfadeGainB: GainNode;
+
+  public activeDeckId: 'A' | 'B' = 'A';
+  private _masterVolume = 0.75;
+  private isTransitioning = false;
+
+  // Global callbacks
+  private onTimeUpdateCallback: ((time: number, duration: number, deckId: 'A' | 'B') => void) | null = null;
+  private onPlayStateChangeCallback: ((isPlaying: boolean, deckId: 'A' | 'B') => void) | null = null;
+  private onEndedCallback: ((deckId: 'A' | 'B') => void) | null = null;
+  private onCrossfadeChangeCallback: ((pos: number) => void) | null = null;
 
   private constructor() {
-    this.audio = new Audio();
-    this.audio.preload = 'metadata';
-    this.setupListeners();
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    this.audioContext = new AudioContextClass();
+
+    // Master nodes
+    this.masterGain = this.audioContext.createGain();
+    this.masterGain.gain.value = this._masterVolume;
+
+    this.analyser = this.audioContext.createAnalyser();
+    this.analyser.fftSize = 256;
+
+    this.masterGain.connect(this.analyser);
+    this.analyser.connect(this.audioContext.destination);
+
+    // Crossfade gain nodes
+    this.crossfadeGainA = this.audioContext.createGain();
+    this.crossfadeGainB = this.audioContext.createGain();
+
+    this.crossfadeGainA.connect(this.masterGain);
+    this.crossfadeGainB.connect(this.masterGain);
+
+    // Initialize Decks
+    this.deckA = new AudioDeck('A', this.audioContext);
+    this.deckB = new AudioDeck('B', this.audioContext);
+
+    this.deckA.outputNode.connect(this.crossfadeGainA);
+    this.deckB.outputNode.connect(this.crossfadeGainB);
+
+    // Initialize Crossfader and Scheduler
+    this.crossfader = new CrossfadeEngine(this.crossfadeGainA, this.crossfadeGainB, this.audioContext);
+    this.scheduler = new AudioScheduler(this.audioContext);
+
+    this.setupDeckSync();
   }
 
   public static getInstance(): AudioEngine {
@@ -34,144 +79,169 @@ export class AudioEngine {
     return AudioEngine.instance;
   }
 
-  /**
-   * Lazy-initialize AudioContext upon user gesture (browser autoplay policy requirement).
-   */
-  public initContext(): void {
-    if (this.isInitialized) return;
-
-    try {
-      const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioContextClass) {
-        this.audioContext = new AudioContextClass();
-        const source = this.audioContext.createMediaElementSource(this.audio);
-        this.gainNode = this.audioContext.createGain();
-        source.connect(this.gainNode);
-        this.gainNode.connect(this.audioContext.destination);
-        this.isInitialized = true;
-      }
-    } catch (e) {
-      console.warn('Web Audio API context could not be initialized directly, falling back to standard HTML5 Audio:', e);
-    }
-  }
-
-  private setupListeners(): void {
-    this.audio.addEventListener('timeupdate', () => {
+  private setupDeckSync(): void {
+    // Deck A listeners
+    this.deckA.onTimeUpdate = (time, duration) => {
       if (this.onTimeUpdateCallback) {
-        this.onTimeUpdateCallback(this.audio.currentTime, this.audio.duration || 0);
+        this.onTimeUpdateCallback(time, duration, 'A');
       }
-    });
-
-    this.audio.addEventListener('durationchange', () => {
-      if (this.onTimeUpdateCallback && this.audio.duration) {
-        this.onTimeUpdateCallback(this.audio.currentTime, this.audio.duration);
-      }
-    });
-
-    this.audio.addEventListener('play', () => {
+    };
+    this.deckA.onPlayStateChange = (isPlaying) => {
       if (this.onPlayStateChangeCallback) {
-        this.onPlayStateChangeCallback(true);
+        this.onPlayStateChangeCallback(isPlaying, 'A');
       }
-    });
-
-    this.audio.addEventListener('pause', () => {
-      if (this.onPlayStateChangeCallback) {
-        this.onPlayStateChangeCallback(false);
-      }
-    });
-
-    this.audio.addEventListener('ended', () => {
-      if (this.onPlayStateChangeCallback) {
-        this.onPlayStateChangeCallback(false);
-      }
+    };
+    this.deckA.onEnded = () => {
       if (this.onEndedCallback) {
-        this.onEndedCallback();
+        this.onEndedCallback('A');
       }
-    });
+    };
 
-    this.audio.addEventListener('error', () => {
-      const err = this.audio.error;
-      const msg = err ? `Audio playback error (code ${err.code}): ${err.message}` : 'Unknown audio error';
-      if (this.onErrorCallback) {
-        this.onErrorCallback(msg);
+    // Deck B listeners
+    this.deckB.onTimeUpdate = (time, duration) => {
+      if (this.onTimeUpdateCallback) {
+        this.onTimeUpdateCallback(time, duration, 'B');
       }
-    });
+    };
+    this.deckB.onPlayStateChange = (isPlaying) => {
+      if (this.onPlayStateChangeCallback) {
+        this.onPlayStateChangeCallback(isPlaying, 'B');
+      }
+    };
+    this.deckB.onEnded = () => {
+      if (this.onEndedCallback) {
+        this.onEndedCallback('B');
+      }
+    };
   }
 
-  /**
-   * Load and immediately play a track from the backend streaming route.
-   */
-  public async loadAndPlay(track: Track): Promise<void> {
-    this.initContext();
+  public get activeDeck(): AudioDeck {
+    return this.activeDeckId === 'A' ? this.deckA : this.deckB;
+  }
 
-    if (this.audioContext && this.audioContext.state === 'suspended') {
+  public get incomingDeck(): AudioDeck {
+    return this.activeDeckId === 'A' ? this.deckB : this.deckA;
+  }
+
+  public async resumeContext(): Promise<void> {
+    if (this.audioContext.state === 'suspended') {
       await this.audioContext.resume();
     }
+  }
 
-    const streamUrl = `/api/tracks/${track.id}/stream`;
-    this.audio.src = streamUrl;
-    this.audio.load();
+  /**
+   * Load and play track on active deck. Routes crossfader 100% to active deck.
+   */
+  public async loadAndPlay(track: Track): Promise<void> {
+    await this.resumeContext();
+    const deck = this.activeDeck;
 
-    try {
-      await this.audio.play();
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        console.error('Failed to play audio:', err);
-        throw err;
-      }
+    // Reset crossfader to active deck
+    const targetPos = this.activeDeckId === 'A' ? -1.0 : 1.0;
+    this.crossfader.setPosition(targetPos);
+    if (this.onCrossfadeChangeCallback) {
+      this.onCrossfadeChangeCallback(targetPos);
     }
+
+    await deck.loadTrack(track);
+    await deck.play();
   }
 
   public async play(): Promise<void> {
-    this.initContext();
-    if (this.audioContext && this.audioContext.state === 'suspended') {
-      await this.audioContext.resume();
-    }
-    if (this.audio.src) {
-      await this.audio.play();
-    }
+    await this.resumeContext();
+    await this.activeDeck.play();
   }
 
   public pause(): void {
-    this.audio.pause();
+    this.deckA.pause();
+    this.deckB.pause();
   }
 
-  public seek(timeInSeconds: number): void {
-    if (isFinite(timeInSeconds) && timeInSeconds >= 0) {
-      this.audio.currentTime = timeInSeconds;
-    }
+  public seek(timeSeconds: number): void {
+    this.activeDeck.seek(timeSeconds);
   }
 
   public setVolume(volume: number): void {
     const clamped = Math.max(0, Math.min(1, volume));
-    this.audio.volume = clamped;
-    if (this.gainNode) {
-      this.gainNode.gain.value = clamped;
-    }
-  }
-
-  public getDuration(): number {
-    return this.audio.duration || 0;
+    this._masterVolume = clamped;
+    this.masterGain.gain.setTargetAtTime(clamped, this.audioContext.currentTime, 0.015);
   }
 
   public getCurrentTime(): number {
-    return this.audio.currentTime || 0;
+    return this.activeDeck.currentTime;
   }
 
-  public setOnTimeUpdate(cb: (time: number, duration: number) => void): void {
+  public getDuration(): number {
+    return this.activeDeck.duration;
+  }
+
+  /**
+   * Preload an upcoming track on the idle/incoming deck ready for mixing.
+   */
+  public async preloadUpcomingTrack(track: Track): Promise<void> {
+    await this.incomingDeck.loadTrack(track);
+  }
+
+  /**
+   * Smoothly crossfade from active deck to incoming deck over durationSeconds.
+   */
+  public async transitionToIncoming(
+    durationSeconds = 8,
+    onComplete?: () => void
+  ): Promise<void> {
+    if (this.isTransitioning) return;
+    this.isTransitioning = true;
+
+    await this.resumeContext();
+    const current = this.activeDeck;
+    const incoming = this.incomingDeck;
+    const targetPos = this.activeDeckId === 'A' ? 1.0 : -1.0;
+
+    // Start incoming deck playing
+    await incoming.play();
+
+    // Animate equal-power crossfader
+    this.crossfader.animateTo(
+      targetPos,
+      durationSeconds,
+      (pos) => {
+        if (this.onCrossfadeChangeCallback) {
+          this.onCrossfadeChangeCallback(pos);
+        }
+      },
+      () => {
+        // Transition completed: pause previous deck and swap active designation
+        current.pause();
+        current.seek(0);
+        this.activeDeckId = this.activeDeckId === 'A' ? 'B' : 'A';
+        this.isTransitioning = false;
+        if (onComplete) onComplete();
+      }
+    );
+  }
+
+  public setCrossfadePosition(pos: number): void {
+    this.crossfader.setPosition(pos);
+    if (this.onCrossfadeChangeCallback) {
+      this.onCrossfadeChangeCallback(pos);
+    }
+  }
+
+  // Listener Setters
+  public setOnTimeUpdate(cb: (time: number, duration: number, deckId: 'A' | 'B') => void): void {
     this.onTimeUpdateCallback = cb;
   }
 
-  public setOnEnded(cb: () => void): void {
-    this.onEndedCallback = cb;
-  }
-
-  public setOnPlayStateChange(cb: (isPlaying: boolean) => void): void {
+  public setOnPlayStateChange(cb: (isPlaying: boolean, deckId: 'A' | 'B') => void): void {
     this.onPlayStateChangeCallback = cb;
   }
 
-  public setOnError(cb: (error: string) => void): void {
-    this.onErrorCallback = cb;
+  public setOnEnded(cb: (deckId: 'A' | 'B') => void): void {
+    this.onEndedCallback = cb;
+  }
+
+  public setOnCrossfadeChange(cb: (pos: number) => void): void {
+    this.onCrossfadeChangeCallback = cb;
   }
 }
 
