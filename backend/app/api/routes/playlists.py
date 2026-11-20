@@ -148,6 +148,43 @@ async def add_track_to_playlist(
     return PlaylistTrackResponse.model_validate(entry)
 
 
+@router.delete("/{playlist_id}/tracks/{track_id}")
+async def remove_track_from_playlist(
+    playlist_id: int,
+    track_id: int,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Remove a track from a playlist.
+
+    Args:
+        playlist_id: ID of the playlist.
+        track_id: ID of the track to remove.
+        db: Database session.
+
+    Returns:
+        Confirmation dict.
+    """
+    entry = (
+        db.query(PlaylistTrack)
+        .filter(
+            PlaylistTrack.playlist_id == playlist_id,
+            PlaylistTrack.track_id == track_id,
+        )
+        .first()
+    )
+    if not entry:
+        raise HTTPException(status_code=404, detail="Track is not in this playlist.")
+
+    db.delete(entry)
+    db.commit()
+
+    return {
+        "message": "Track removed from playlist.",
+        "playlist_id": playlist_id,
+        "track_id": track_id,
+    }
+
+
 @router.delete("/{playlist_id}", response_model=PlaylistDeleteResponse)
 async def delete_playlist(
     playlist_id: int,

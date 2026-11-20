@@ -105,7 +105,7 @@ npm run build
 ## 5. Development Roadmap
 
 - [x] **Phase 1: Project Foundation** (Monorepo setup, FastAPI backend, React/TS UI, SQLite DB, health monitoring)
-- [ ] **Phase 2: Music Library & Playback** (Local audio player, playlist queueing, audio streaming)
+- [x] **Phase 2: Music Library & Playback** (Local audio streaming, metadata extraction with TinyTag & SoundFile, playlist queueing, format filtering)
 - [ ] **Phase 3: Audio Analysis Engine** (Librosa BPM detection, beat grid, musical key, energy profiles)
 - [ ] **Phase 4: Dual-Deck Audio Engine** (Web Audio API dual-deck playback, crossfader, 3-band EQ)
 - [ ] **Phase 5: Intelligent Transitions** (Beat-matching, phrase alignment, harmonic mixing)

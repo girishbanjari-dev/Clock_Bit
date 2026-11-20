@@ -1,12 +1,17 @@
 """Track business logic service."""
 
 import hashlib
+import logging
 import shutil
 from pathlib import Path
 
 from fastapi import UploadFile
+import soundfile as sf
+from tinytag import TinyTag
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 async def compute_file_hash(file: UploadFile) -> str:
@@ -122,3 +127,50 @@ def delete_track_file(file_path: str) -> bool:
         path.unlink()
         return True
     return False
+
+
+def extract_audio_metadata(file_path: Path, original_filename: str) -> dict:
+    """Extract audio metadata (title, artist, album, duration) from an audio file.
+
+    Uses TinyTag to read embedded ID3/Vorbis tags and SoundFile as fallback
+    for accurate duration calculation.
+
+    Args:
+        file_path: Path to the audio file on disk.
+        original_filename: Original filename uploaded by the user.
+
+    Returns:
+        Dict with keys: title, artist, album, duration (in seconds).
+    """
+    fallback_title = extract_title_from_filename(original_filename)
+    metadata = {
+        "title": fallback_title,
+        "artist": None,
+        "album": None,
+        "duration": None,
+    }
+
+    # Attempt to read embedded audio tags via TinyTag
+    try:
+        tag = TinyTag.get(str(file_path))
+        if tag.title and tag.title.strip():
+            metadata["title"] = tag.title.strip()
+        if tag.artist and tag.artist.strip():
+            metadata["artist"] = tag.artist.strip()
+        if tag.album and tag.album.strip():
+            metadata["album"] = tag.album.strip()
+        if tag.duration and tag.duration > 0:
+            metadata["duration"] = round(tag.duration, 2)
+    except Exception as exc:
+        logger.warning("TinyTag could not parse metadata for %s: %s", file_path, exc)
+
+    # Fallback to soundfile for duration if not yet populated
+    if metadata["duration"] is None or metadata["duration"] <= 0:
+        try:
+            info = sf.info(str(file_path))
+            if info.duration and info.duration > 0:
+                metadata["duration"] = round(info.duration, 2)
+        except Exception as exc:
+            logger.warning("Soundfile could not read duration for %s: %s", file_path, exc)
+
+    return metadata

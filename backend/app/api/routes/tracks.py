@@ -1,6 +1,9 @@
 """Track CRUD endpoints."""
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi.responses import FileResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -16,6 +19,7 @@ from app.api.schemas.tracks import (
 from app.services.track_service import (
     compute_file_hash,
     delete_track_file,
+    extract_audio_metadata,
     extract_title_from_filename,
     save_uploaded_file,
     validate_file_extension,
@@ -76,16 +80,16 @@ async def import_track(
     # Save file
     saved_path = await save_uploaded_file(file, file_hash, extension)
 
-    # Extract metadata from filename
-    title = extract_title_from_filename(file.filename)
+    # Extract metadata (ID3 tags and accurate duration)
+    meta = extract_audio_metadata(saved_path, file.filename)
 
     # Create database record
     track = Track(
-        title=title,
-        artist=None,
-        album=None,
+        title=meta["title"],
+        artist=meta["artist"],
+        album=meta["album"],
         file_path=str(saved_path),
-        duration=None,  # Will be populated by analysis in Phase 3
+        duration=meta["duration"],
         format=extension,
         file_size=file_size,
         file_hash=file_hash,
@@ -95,7 +99,7 @@ async def import_track(
     db.refresh(track)
 
     return TrackImportResponse(
-        message=f"Track '{title}' imported successfully.",
+        message=f"Track '{meta['title']}' imported successfully.",
         track=TrackResponse.model_validate(track),
     )
 
@@ -161,6 +165,36 @@ async def get_track(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
     return TrackResponse.model_validate(track)
+
+
+@router.get("/{track_id}/stream")
+async def stream_track(
+    track_id: int,
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Stream audio file for playback with HTTP Range request support.
+
+    Args:
+        track_id: ID of the track to stream.
+        db: Database session.
+
+    Returns:
+        FileResponse streaming the audio file.
+    """
+    track = db.query(Track).filter(Track.id == track_id).first()
+    if not track:
+        raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
+
+    audio_path = Path(track.file_path)
+    if not audio_path.exists():
+        raise HTTPException(status_code=404, detail="Audio file not found on storage disk.")
+
+    media_type = f"audio/{track.format}" if track.format != "mp3" else "audio/mpeg"
+    return FileResponse(
+        path=str(audio_path),
+        media_type=media_type,
+        filename=f"{track.title}.{track.format}",
+    )
 
 
 @router.delete("/{track_id}", response_model=TrackDeleteResponse)

@@ -29,6 +29,10 @@ def test_create_and_get_playlist():
     assert detail_res.json()["name"] == "Test DJ Set"
     assert "tracks" in detail_res.json()
 
+    # Try removing non-existent track
+    del_track_res = client.delete(f"/api/playlists/{playlist_id}/tracks/99999")
+    assert del_track_res.status_code == 404
+
     # Delete
     del_res = client.delete(f"/api/playlists/{playlist_id}")
     assert del_res.status_code == 200

@@ -28,6 +28,11 @@ def test_import_and_list_tracks():
     tracks = list_res.json()["tracks"]
     assert any(t["id"] == track_id for t in tracks)
 
+    # Stream
+    stream_res = client.get(f"/api/tracks/{track_id}/stream")
+    assert stream_res.status_code in (200, 206)
+    assert stream_res.headers["content-type"] == "audio/mpeg"
+
     # Duplicate check — importing same content should return 409 Conflict
     dummy_audio.seek(0)
     dup_res = client.post("/api/tracks/import", files={"file": ("test_beat_intro.mp3", dummy_audio, "audio/mpeg")})

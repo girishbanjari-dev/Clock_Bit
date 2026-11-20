@@ -7,7 +7,9 @@ interface PlaylistState {
   loading: boolean;
   fetchPlaylists: () => Promise<void>;
   createPlaylist: (data: CreatePlaylistPayload) => Promise<void>;
+  deletePlaylist: (id: number) => Promise<void>;
   addTrack: (playlistId: number, trackId: number) => Promise<void>;
+  removeTrack: (playlistId: number, trackId: number) => Promise<void>;
 }
 
 export const usePlaylistStore = create<PlaylistState>((set, get) => ({
@@ -33,9 +35,27 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => ({
     }
   },
 
+  deletePlaylist: async (id: number) => {
+    try {
+      await api.deletePlaylist(id);
+      set((s) => ({ playlists: s.playlists.filter((p) => p.id !== id) }));
+    } catch {
+      /* swallow */
+    }
+  },
+
   addTrack: async (playlistId: number, trackId: number) => {
     try {
       await api.addTrackToPlaylist(playlistId, trackId);
+      await get().fetchPlaylists();
+    } catch {
+      /* swallow */
+    }
+  },
+
+  removeTrack: async (playlistId: number, trackId: number) => {
+    try {
+      await api.removeTrackFromPlaylist(playlistId, trackId);
       await get().fetchPlaylists();
     } catch {
       /* swallow */

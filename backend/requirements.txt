@@ -8,5 +8,6 @@ python-multipart
 sqlalchemy
 pydantic-settings
 aiofiles
+tinytag
 pytest
 httpx

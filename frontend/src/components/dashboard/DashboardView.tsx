@@ -14,26 +14,38 @@ import { Card } from '../common/Card';
 import { Button } from '../common/Button';
 import { useUIStore } from '../../stores/useUIStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { usePlaylistStore } from '../../stores/usePlaylistStore';
+import { usePlayerStore } from '../../stores/usePlayerStore';
 import { getHealth } from '../../services/api';
 import type { HealthResponse } from '../../types';
 
 export function DashboardView() {
   const setActiveView = useUIStore((s) => s.setActiveView);
-  const tracks = useLibraryStore((s) => s.tracks);
+  const { tracks, fetchTracks } = useLibraryStore();
+  const { playlists, fetchPlaylists } = usePlaylistStore();
+  const { currentTrack, isPlaying, play, togglePlay } = usePlayerStore();
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState(false);
 
   useEffect(() => {
+    void fetchTracks();
+    void fetchPlaylists();
     getHealth()
       .then(setHealth)
       .catch(() => setHealthError(true));
-  }, []);
+  }, [fetchTracks, fetchPlaylists]);
+
+  // Calculate total duration in library
+  const totalDurationSeconds = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
+  const totalHours = Math.floor(totalDurationSeconds / 3600);
+  const totalMinutes = Math.floor((totalDurationSeconds % 3600) / 60);
+  const durationLabel = totalHours > 0 ? `${totalHours}h ${totalMinutes}m` : `${totalMinutes}m`;
 
   const stats = [
     { icon: Music, label: 'Total Tracks', value: tracks.length.toString(), color: 'text-indigo-400' },
-    { icon: ListMusic, label: 'Playlists', value: '0', color: 'text-cyan-400' },
-    { icon: Clock, label: 'Listening Time', value: '0h', color: 'text-purple-400' },
-    { icon: Heart, label: 'Favorites', value: '0', color: 'text-pink-400' },
+    { icon: ListMusic, label: 'Playlists', value: playlists.length.toString(), color: 'text-cyan-400' },
+    { icon: Clock, label: 'Total Audio', value: durationLabel, color: 'text-purple-400' },
+    { icon: Heart, label: 'Listening Mode', value: 'Stereo', color: 'text-pink-400' },
   ];
 
   const quickActions = [
@@ -102,17 +114,42 @@ export function DashboardView() {
           </Card>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {tracks.slice(0, 6).map((t) => (
-              <Card key={t.id} className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
-                  <Music size={18} className="text-zinc-600" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{t.title}</p>
-                  <p className="text-xs text-zinc-500 truncate">{t.artist}</p>
-                </div>
-              </Card>
-            ))}
+            {tracks.slice(0, 6).map((t) => {
+              const isCurrent = currentTrack?.id === t.id;
+              return (
+                <Card
+                  key={t.id}
+                  onClick={() => {
+                    if (isCurrent) {
+                      void togglePlay();
+                    } else {
+                      void play(t, tracks);
+                    }
+                  }}
+                  className={`flex items-center gap-3 cursor-pointer transition-all ${
+                    isCurrent
+                      ? 'border-indigo-500/50 bg-indigo-500/10 shadow-sm'
+                      : 'hover:border-indigo-500/30'
+                  }`}
+                >
+                  <div
+                    className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                      isCurrent
+                        ? 'gradient-accent text-white'
+                        : 'bg-white/5 text-zinc-500'
+                    }`}
+                  >
+                    <Music size={18} className={isCurrent && isPlaying ? 'animate-pulse' : ''} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className={`text-sm font-medium truncate ${isCurrent ? 'text-indigo-400 font-semibold' : ''}`}>
+                      {t.title}
+                    </p>
+                    <p className="text-xs text-zinc-500 truncate">{t.artist || 'Unknown Artist'}</p>
+                  </div>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>

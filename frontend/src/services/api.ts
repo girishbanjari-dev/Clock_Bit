@@ -84,6 +84,14 @@ export async function addTrackToPlaylist(playlistId: number, trackId: number): P
   await api.post(`/playlists/${playlistId}/tracks`, { track_id: trackId });
 }
 
+export async function removeTrackFromPlaylist(playlistId: number, trackId: number): Promise<void> {
+  await api.delete(`/playlists/${playlistId}/tracks/${trackId}`);
+}
+
+export async function deletePlaylist(id: number): Promise<void> {
+  await api.delete(`/playlists/${id}`);
+}
+
 // ── Analysis ─────────────────────────────────────────────────────────────────
 
 export async function analyzeTrack(id: number): Promise<{ message: string }> {

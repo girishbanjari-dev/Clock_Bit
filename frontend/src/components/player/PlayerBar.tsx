@@ -12,19 +12,25 @@ const MODES: { value: PlayerMode; label: string }[] = [
 ];
 
 export function PlayerBar() {
-  const { currentTrack, mode, setMode } = usePlayerStore();
+  const { currentTrack, mode, setMode, isPlaying } = usePlayerStore();
 
   return (
     <div className="fixed bottom-0 left-0 right-0 h-20 bg-[#12121a]/95 backdrop-blur-xl border-t border-white/5 flex items-center px-4 z-40">
       {/* Track info */}
       <div className="flex items-center gap-3 w-56 min-w-0">
-        <div className="w-12 h-12 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
-          <Music size={20} className="text-zinc-600" />
+        <div
+          className={`w-12 h-12 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+            currentTrack && isPlaying
+              ? 'gradient-accent text-white shadow-md shadow-indigo-500/20'
+              : 'bg-white/5 text-zinc-500'
+          }`}
+        >
+          <Music size={20} className={currentTrack && isPlaying ? 'animate-pulse' : ''} />
         </div>
         {currentTrack ? (
           <div className="min-w-0">
             <p className="text-sm font-medium truncate">{currentTrack.title}</p>
-            <p className="text-xs text-zinc-500 truncate">{currentTrack.artist}</p>
+            <p className="text-xs text-zinc-500 truncate">{currentTrack.artist || 'Unknown Artist'}</p>
           </div>
         ) : (
           <div className="min-w-0">

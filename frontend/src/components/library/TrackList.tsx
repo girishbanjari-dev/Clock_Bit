@@ -26,12 +26,12 @@ export function TrackList({ tracks }: TrackListProps) {
             <th className="py-2 px-4">Duration</th>
             <th className="py-2 px-4">Format</th>
             <th className="py-2 px-4">Size</th>
-            <th className="py-2 px-4 w-10" />
+            <th className="py-2 px-4 w-20" />
           </tr>
         </thead>
         <tbody>
-          {tracks.map((t) => (
-            <TrackRow key={t.id} track={t} />
+          {tracks.map((t, i) => (
+            <TrackRow key={t.id} track={t} allTracks={tracks} index={i} />
           ))}
         </tbody>
       </table>
