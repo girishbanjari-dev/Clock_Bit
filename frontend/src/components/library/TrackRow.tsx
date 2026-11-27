@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Play, Pause, Trash2, Plus, ListMusic, Check, Sparkles } from 'lucide-react';
+import { Play, Pause, Trash2, Plus, ListMusic, Check, Sparkles, ListPlus } from 'lucide-react';
 import type { Track } from '../../types';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
@@ -21,7 +21,7 @@ interface TrackRowProps {
 }
 
 export function TrackRow({ track, allTracks, index }: TrackRowProps) {
-  const { currentTrack, isPlaying, play, togglePlay } = usePlayerStore();
+  const { currentTrack, isPlaying, play, togglePlay, recommendations, insertAsNextTrack } = usePlayerStore();
   const deleteTrack = useLibraryStore((s) => s.deleteTrack);
   const { playlists, addTrack, fetchPlaylists } = usePlaylistStore();
   const addNotification = useUIStore((s) => s.addNotification);
@@ -31,6 +31,7 @@ export function TrackRow({ track, allTracks, index }: TrackRowProps) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isCurrent = currentTrack?.id === track.id;
+  const matchRec = currentTrack && !isCurrent ? recommendations.find((r) => r.track_id === track.id) : null;
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -130,7 +131,7 @@ export function TrackRow({ track, allTracks, index }: TrackRowProps) {
         </div>
       </td>
 
-      {/* BPM & Musical Key */}
+      {/* BPM & Musical Key & Compatibility */}
       <td className="py-3 px-4">
         {track.bpm ? (
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -140,6 +141,20 @@ export function TrackRow({ track, allTracks, index }: TrackRowProps) {
             {track.musicalKey && (
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 font-semibold">
                 {track.musicalKey}
+              </span>
+            )}
+            {matchRec && (
+              <span
+                className={`text-[10px] font-bold font-mono px-1.5 py-0.5 rounded border ${
+                  matchRec.overall_score >= 85
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                    : matchRec.overall_score >= 70
+                    ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300'
+                    : 'bg-zinc-500/15 border-zinc-500/30 text-zinc-400'
+                }`}
+                title={`Transition Match: ${matchRec.rating} (${matchRec.recommendation})`}
+              >
+                {Math.round(matchRec.overall_score)}%
               </span>
             )}
           </div>
@@ -185,8 +200,25 @@ export function TrackRow({ track, allTracks, index }: TrackRowProps) {
       </td>
 
       {/* Actions */}
-      <td className="py-3 px-4 w-24">
-        <div className="flex items-center gap-2 justify-end relative" ref={menuRef}>
+      <td className="py-3 px-4 w-28">
+        <div className="flex items-center gap-1.5 justify-end relative" ref={menuRef}>
+          {/* Play Next (Queue for AutoMix) button */}
+          {currentTrack && !isCurrent && (
+            <button
+              onClick={async () => {
+                await insertAsNextTrack(track);
+                addNotification({
+                  message: `Queued "${track.title}" as Next Song for AutoMix`,
+                  type: 'success',
+                });
+              }}
+              className="opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-cyan-400 transition-all cursor-pointer p-1 rounded hover:bg-white/5"
+              title="Set as Next Song (Queue for AutoMix)"
+            >
+              <ListPlus size={15} />
+            </button>
+          )}
+
           {/* Add to Playlist button */}
           <button
             onClick={handleOpenPlaylistMenu}

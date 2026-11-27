@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Library, Filter } from 'lucide-react';
+import { Library, Filter, Shuffle, Sparkles } from 'lucide-react';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { usePlayerStore } from '../../stores/usePlayerStore';
 import { TrackList } from './TrackList';
 import { ImportButton } from './ImportButton';
 
@@ -9,6 +10,7 @@ type FormatFilter = typeof FORMAT_FILTERS[number];
 
 export function LibraryView() {
   const { tracks, loading, fetchTracks } = useLibraryStore();
+  const { play, setMode, isSmartShuffle, toggleSmartShuffle } = usePlayerStore();
   const [selectedFormat, setSelectedFormat] = useState<FormatFilter>('ALL');
 
   useEffect(() => {
@@ -19,6 +21,15 @@ export function LibraryView() {
     if (selectedFormat === 'ALL') return tracks;
     return tracks.filter((t) => t.format.toUpperCase() === selectedFormat);
   }, [tracks, selectedFormat]);
+
+  const handleSmartShufflePlay = async () => {
+    if (filteredTracks.length === 0) return;
+    setMode('smart-mix');
+    if (!isSmartShuffle) {
+      await toggleSmartShuffle();
+    }
+    await play(filteredTracks[0], filteredTracks);
+  };
 
   return (
     <div>
@@ -48,6 +59,18 @@ export function LibraryView() {
               </button>
             ))}
           </div>
+
+          {filteredTracks.length > 1 && (
+            <button
+              onClick={() => void handleSmartShufflePlay()}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold gradient-accent text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition-opacity cursor-pointer"
+              title="AutoMix entire library with beat-matched & harmonic Camelot sequencing"
+            >
+              <Shuffle size={14} />
+              <span>Smart Shuffle Play</span>
+              <Sparkles size={12} className="text-indigo-200 animate-pulse" />
+            </button>
+          )}
 
           <ImportButton />
         </div>

@@ -4,6 +4,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
 import { AutoMixPage } from './pages/AutoMixPage';
+import { SettingsPage } from './pages/SettingsPage';
 
 function CurrentPage() {
   const activeView = useUIStore((s) => s.activeView);
@@ -18,11 +19,7 @@ function CurrentPage() {
     case 'automix':
       return <AutoMixPage />;
     case 'settings':
-      return (
-        <div className="text-zinc-500 text-sm py-20 text-center">
-          Settings — coming soon.
-        </div>
-      );
+      return <SettingsPage />;
     default:
       return <DashboardPage />;
   }

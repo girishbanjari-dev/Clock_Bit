@@ -23,6 +23,8 @@ export interface Track {
   energy?: number | null;
   analysis_status?: string | null;
   analysisStatus?: string | null;
+  smartShuffleScore?: number | null;
+  smartShuffleReason?: string | null;
 }
 
 export interface WaveformResponse {
@@ -181,5 +183,66 @@ export interface TransitionHistoryItem {
   transition_type?: string | null;
   user_rating?: number | null;
   created_at: string;
+}
+
+export type ShuffleMode = 'off' | 'normal' | 'smart' | 'ai-dj';
+
+export interface ShuffleSettings {
+  max_bpm_diff: number;
+  max_tempo_adjustment_pct: number;
+  harmonic_preference: 'strict' | 'flexible' | 'any';
+  energy_preference: 'smooth' | 'balanced' | 'energetic';
+  recent_exclusion_count: number;
+  transition_duration: number;
+  diversity_level: 'similarity' | 'balanced' | 'variety';
+}
+
+export interface SmartShuffleItem {
+  track_id: number;
+  title: string;
+  artist?: string | null;
+  bpm?: number | null;
+  camelot_key?: string | null;
+  compatibility_score: number;
+  reason: string;
+  bpm_difference?: number | null;
+  harmonic_relationship?: string | null;
+  planned_duration?: number | null;
+  explanation?: string | null;
+}
+
+export interface SmartShuffleResponse {
+  ordered_tracks: SmartShuffleItem[];
+}
+
+export interface LyricWord {
+  time: number;
+  text: string;
+}
+
+export interface LyricLine {
+  time: number;
+  text: string;
+  words?: LyricWord[];
+}
+
+export interface LyricsResponse {
+  track_id: number;
+  provider: string;
+  provider_record_id?: number | null;
+  title: string;
+  artist?: string | null;
+  album?: string | null;
+  duration?: number | null;
+  plain_lyrics?: string | null;
+  synced_lyrics?: string | null;
+  lines: LyricLine[];
+  language?: string | null;
+  has_synced: boolean;
+  has_word_sync: boolean;
+  fetch_status: string;
+  last_fetched?: string | null;
+  instrumental: boolean;
+  source: string;
 }
 

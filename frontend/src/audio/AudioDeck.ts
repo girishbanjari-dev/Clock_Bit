@@ -19,6 +19,7 @@ export class AudioDeck {
   private _isPlaying = false;
   private _playbackRate = 1.0;
   private _cuePosition = 0;
+  private _rateRampAnimation: number | null = null;
 
   // Listeners
   public onTimeUpdate: ((time: number, duration: number) => void) | null = null;
@@ -29,7 +30,11 @@ export class AudioDeck {
     this.id = id;
     this.context = context;
     this.audio = new Audio();
-    this.audio.preload = 'metadata';
+    this.audio.crossOrigin = 'anonymous';
+    this.audio.preload = 'auto';
+    this.audio.preservesPitch = true;
+    (this.audio as unknown as Record<string, boolean>).webkitPreservesPitch = true;
+    (this.audio as unknown as Record<string, boolean>).mozPreservesPitch = true;
 
     // 1. Create Media Element Source
     const source = this.context.createMediaElementSource(this.audio);
@@ -103,19 +108,37 @@ export class AudioDeck {
   }
 
   public async loadTrack(track: Track): Promise<void> {
+    if (this._rateRampAnimation !== null) {
+      cancelAnimationFrame(this._rateRampAnimation);
+      this._rateRampAnimation = null;
+    }
     this._currentTrack = track;
     this.audio.src = `/api/tracks/${track.id}/stream`;
     this.audio.load();
+    this.audio.preservesPitch = true;
+    (this.audio as unknown as Record<string, boolean>).webkitPreservesPitch = true;
+    (this.audio as unknown as Record<string, boolean>).mozPreservesPitch = true;
     this._cuePosition = 0;
     this.setPlaybackRate(1.0);
   }
 
   public async play(): Promise<void> {
     if (this.context.state === 'suspended') {
-      await this.context.resume();
+      try {
+        await this.context.resume();
+      } catch (err) {
+        console.warn('AudioContext resume warning:', err);
+      }
     }
     if (this.audio.src) {
-      await this.audio.play();
+      try {
+        await this.audio.play();
+      } catch (err: unknown) {
+        const error = err as Error;
+        if (error.name !== 'AbortError') {
+          console.warn(`Deck ${this.id} play warning:`, error);
+        }
+      }
     }
   }
 
@@ -125,7 +148,15 @@ export class AudioDeck {
 
   public seek(timeSeconds: number): void {
     if (isFinite(timeSeconds) && timeSeconds >= 0) {
-      this.audio.currentTime = timeSeconds;
+      if (this.audio.readyState >= 1) {
+        this.audio.currentTime = timeSeconds;
+      } else {
+        const onLoaded = () => {
+          this.audio.currentTime = timeSeconds;
+          this.audio.removeEventListener('loadedmetadata', onLoaded);
+        };
+        this.audio.addEventListener('loadedmetadata', onLoaded);
+      }
     }
   }
 
@@ -139,10 +170,61 @@ export class AudioDeck {
   }
 
   public setPlaybackRate(rate: number): void {
+    if (this._rateRampAnimation !== null) {
+      cancelAnimationFrame(this._rateRampAnimation);
+      this._rateRampAnimation = null;
+    }
     // Standard pitch control range: 0.85 to 1.15 (±15%)
     const clamped = Math.max(0.7, Math.min(1.3, rate));
     this._playbackRate = clamped;
+    this.audio.preservesPitch = true;
+    (this.audio as unknown as Record<string, boolean>).webkitPreservesPitch = true;
+    (this.audio as unknown as Record<string, boolean>).mozPreservesPitch = true;
     this.audio.playbackRate = clamped;
+  }
+
+  /**
+   * Smoothly interpolate playback rate back to target rate (e.g., 1.0 original speed/pitch)
+   * over a specified duration using ease-in-out cosine curve.
+   */
+  public rampPlaybackRate(targetRate: number, durationSeconds = 1.5): Promise<void> {
+    return new Promise((resolve) => {
+      if (this._rateRampAnimation !== null) {
+        cancelAnimationFrame(this._rateRampAnimation);
+        this._rateRampAnimation = null;
+      }
+
+      const startRate = this._playbackRate;
+      const target = Math.max(0.7, Math.min(1.3, targetRate));
+
+      if (Math.abs(startRate - target) < 0.002) {
+        this.setPlaybackRate(target);
+        resolve();
+        return;
+      }
+
+      const startTime = performance.now();
+      const durationMs = durationSeconds * 1000;
+
+      const step = (now: number) => {
+        const elapsed = now - startTime;
+        const progress = Math.min(1.0, elapsed / durationMs);
+        // Cosine ease-in-out for natural, imperceptible tempo settling
+        const ease = 0.5 * (1 - Math.cos(Math.PI * progress));
+        const current = startRate + (target - startRate) * ease;
+        this.setPlaybackRate(current);
+
+        if (progress < 1.0) {
+          this._rateRampAnimation = requestAnimationFrame(step);
+        } else {
+          this._rateRampAnimation = null;
+          this.setPlaybackRate(target);
+          resolve();
+        }
+      };
+
+      this._rateRampAnimation = requestAnimationFrame(step);
+    });
   }
 
   /**

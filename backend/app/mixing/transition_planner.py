@@ -29,13 +29,20 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
 
     if analysis and analysis.analysis_status == AnalysisStatus.COMPLETED and analysis.bpm:
         beat_positions = json.loads(analysis.beat_positions) if analysis.beat_positions else []
+        phrase_boundaries = json.loads(analysis.phrase_boundaries) if analysis.phrase_boundaries else {}
+        vocal_activity = json.loads(analysis.vocal_activity) if analysis.vocal_activity else {}
+        duration = track.duration
+        if not duration and beat_positions:
+            duration = round(beat_positions[-1] + 2.0, 2)
         return {
             "bpm": analysis.bpm,
             "musical_key": analysis.musical_key,
             "key_confidence": analysis.key_confidence or 0.8,
             "energy": analysis.energy or 65.0,
             "beat_positions": beat_positions,
-            "duration": track.duration or 180.0,
+            "phrase_boundaries": phrase_boundaries,
+            "vocal_activity": vocal_activity,
+            "duration": duration or 180.0,
         }
 
     # Analyze now if file exists
@@ -48,6 +55,8 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
             "key_confidence": 0.5,
             "energy": 65.0,
             "beat_positions": [],
+            "phrase_boundaries": {},
+            "vocal_activity": {},
             "duration": track.duration or 180.0,
         }
 
@@ -62,6 +71,8 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
         analysis.key_confidence = results["key_confidence"]
         analysis.energy = results["energy"]
         analysis.beat_positions = json.dumps(results["beat_positions"])
+        analysis.phrase_boundaries = json.dumps(results.get("phrase_boundaries", {}))
+        analysis.vocal_activity = json.dumps(results.get("vocal_activity", {}))
         analysis.analysis_status = AnalysisStatus.COMPLETED
         db.commit()
 
@@ -71,6 +82,8 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
             "key_confidence": results["key_confidence"],
             "energy": results["energy"],
             "beat_positions": results["beat_positions"],
+            "phrase_boundaries": results.get("phrase_boundaries", {}),
+            "vocal_activity": results.get("vocal_activity", {}),
             "duration": track.duration or results.get("duration", 180.0),
         }
     except Exception as exc:
@@ -81,6 +94,8 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
             "key_confidence": 0.5,
             "energy": 65.0,
             "beat_positions": [],
+            "phrase_boundaries": {},
+            "vocal_activity": {},
             "duration": track.duration or 180.0,
         }
 
@@ -116,6 +131,9 @@ def plan_transition(
     if not track_to:
         raise ValueError(f"Incoming track ID {to_track_id} not found.")
 
+    if from_track_id == to_track_id:
+        raise ValueError(f"Cannot plan transition between track ID {from_track_id} and itself.")
+
     analysis_from = _ensure_track_analyzed(track_from, db)
     analysis_to = _ensure_track_analyzed(track_to, db)
 
@@ -132,6 +150,13 @@ def plan_transition(
     )
 
     # 3. Phrase Alignment & Cue Selection
+    structure_from = analysis_from.get("phrase_boundaries", {})
+    structure_to = analysis_to.get("phrase_boundaries", {})
+    outro_start = structure_from.get("outro_start") if isinstance(structure_from, dict) else None
+    intro_end = structure_to.get("intro_end") if isinstance(structure_to, dict) else None
+    vocal_from = analysis_from.get("vocal_activity", {})
+    outgoing_vocal_segments = vocal_from.get("vocal_segments", []) if isinstance(vocal_from, dict) else []
+
     phrase_res = align_phrases(
         outgoing_beats=analysis_from["beat_positions"],
         outgoing_duration=analysis_from["duration"],
@@ -140,6 +165,9 @@ def plan_transition(
         outgoing_bpm=analysis_from["bpm"],
         style=style,
         target_duration=target_duration,
+        outgoing_outro_start=outro_start,
+        incoming_intro_end=intro_end,
+        outgoing_vocal_segments=outgoing_vocal_segments,
     )
 
     # 4. Energy Profile & Dynamics Flow
@@ -150,7 +178,11 @@ def plan_transition(
     )
 
     # 5. Vocal Competition
+    vocal_from = analysis_from.get("vocal_activity", {})
+    vocal_to = analysis_to.get("vocal_activity", {})
     vocal_res = calculate_vocal_compatibility(
+        outgoing_vocal_density=vocal_from.get("outro_vocal_prob", 0.15) if isinstance(vocal_from, dict) else 0.15,
+        incoming_vocal_density=vocal_to.get("intro_vocal_prob", 0.20) if isinstance(vocal_to, dict) else 0.20,
         vocal_protection=vocal_protection,
     )
 

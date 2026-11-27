@@ -60,7 +60,8 @@ def test_analysis_and_waveform_api():
     """Verify /analyze and /waveform API endpoints end-to-end."""
     sr = 22050
     duration = 2.0
-    y = np.sin(2 * np.pi * 440 * np.linspace(0, duration, int(sr * duration)))
+    noise = np.random.uniform(-0.001, 0.001, int(sr * duration))
+    y = (np.sin(2 * np.pi * 440 * np.linspace(0, duration, int(sr * duration))) + noise).astype(np.float32)
     buffer = io.BytesIO()
     sf.write(buffer, y, sr, format="WAV")
     buffer.seek(0)

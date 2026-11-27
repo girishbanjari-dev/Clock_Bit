@@ -1,11 +1,15 @@
 import { SkipBack, Play, Pause, SkipForward } from 'lucide-react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
+import { ShuffleControl } from './ShuffleControl';
 
 export function PlaybackControls() {
   const { isPlaying, togglePlay, next, prev } = usePlayerStore();
 
   return (
     <div className="flex items-center gap-3">
+      {/* 4-Mode Shuffle Control: Off, Normal, Smart, AI DJ */}
+      <ShuffleControl />
+
       <button
         onClick={() => void prev()}
         className="text-zinc-400 hover:text-white transition-colors cursor-pointer p-1"

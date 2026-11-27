@@ -4,6 +4,7 @@ import enum
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     Enum,
@@ -51,6 +52,7 @@ class Track(Base):
 
     # Relationships
     analysis = relationship("TrackAnalysis", back_populates="track", uselist=False, cascade="all, delete-orphan")
+    lyrics = relationship("TrackLyric", back_populates="track", uselist=False, cascade="all, delete-orphan")
     playlist_entries = relationship("PlaylistTrack", back_populates="track", cascade="all, delete-orphan")
     transitions_from = relationship(
         "TransitionHistory", foreign_keys="TransitionHistory.from_track_id", back_populates="from_track", cascade="all, delete-orphan"
@@ -149,3 +151,34 @@ class TransitionHistory(Base):
 
     def __repr__(self) -> str:
         return f"<TransitionHistory(from={self.from_track_id}, to={self.to_track_id}, score={self.transition_score})>"
+
+
+class TrackLyric(Base):
+    """Stores cached synced and plain lyrics for a track."""
+
+    __tablename__ = "track_lyrics"
+
+    id: int = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    track_id: int = Column(Integer, ForeignKey("tracks.id", ondelete="CASCADE"), nullable=False, unique=True)
+    provider: str = Column(String(50), default="lrclib", nullable=False)
+    provider_record_id: int = Column(Integer, nullable=True)
+    album: str = Column(String(500), nullable=True)
+    duration: float = Column(Float, nullable=True)
+    language: str = Column(String(20), nullable=True)
+    has_synced: bool = Column(Boolean, default=False, nullable=False)
+    has_word_sync: bool = Column(Boolean, default=False, nullable=False)
+    fetch_status: str = Column(String(30), default="success", nullable=False)
+    last_fetched: datetime = Column(DateTime, default=_utcnow, nullable=False)
+    plain_lyrics: str = Column(Text, nullable=True)
+    synced_lyrics: str = Column(Text, nullable=True)
+    lyricsfile: str = Column(Text, nullable=True)
+    instrumental: bool = Column(Boolean, default=False, nullable=False)
+    source: str = Column(String(50), default="lrclib", nullable=False)
+    created_at: datetime = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at: datetime = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+    # Relationships
+    track = relationship("Track", back_populates="lyrics")
+
+    def __repr__(self) -> str:
+        return f"<TrackLyric(track_id={self.track_id}, source='{self.source}', instrumental={self.instrumental})>"

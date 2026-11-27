@@ -59,7 +59,7 @@ def calculate_harmonic_compatibility(key1: str | None, key2: str | None) -> dict
 
     if not c1 or not c2:
         return {
-            "score": 50.0,
+            "score": 70.0,
             "relationship": "Unknown Key",
             "camelot_1": key1 or "Unknown",
             "camelot_2": key2 or "Unknown",

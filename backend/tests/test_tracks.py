@@ -1,6 +1,7 @@
 """Test track endpoints."""
 
 import io
+import os
 from fastapi.testclient import TestClient
 from app.main import app
 
@@ -9,8 +10,8 @@ client = TestClient(app)
 
 def test_import_and_list_tracks():
     """Test importing an audio file and verifying it in the library."""
-    # Simulate a small MP3 file payload
-    dummy_audio = io.BytesIO(b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\x00" * 2000)
+    # Simulate a small MP3 file payload with unique content
+    dummy_audio = io.BytesIO(b"ID3\x04\x00\x00\x00\x00\x00\x00" + os.urandom(32) + b"\x00" * 2000)
     files = {"file": ("test_beat_intro.mp3", dummy_audio, "audio/mpeg")}
 
     # Import

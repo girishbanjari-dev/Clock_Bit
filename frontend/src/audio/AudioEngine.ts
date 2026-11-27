@@ -16,6 +16,7 @@ export class AudioEngine {
 
   public audioContext: AudioContext;
   public masterGain: GainNode;
+  public masterLimiter: DynamicsCompressorNode;
   public analyser: AnalyserNode;
 
   public deckA: AudioDeck;
@@ -47,10 +48,19 @@ export class AudioEngine {
     this.masterGain = this.audioContext.createGain();
     this.masterGain.gain.value = this._masterVolume;
 
+    // Master Peak Limiter: transparent anti-clipping protection
+    this.masterLimiter = this.audioContext.createDynamicsCompressor();
+    this.masterLimiter.threshold.setValueAtTime(-0.5, this.audioContext.currentTime);
+    this.masterLimiter.knee.setValueAtTime(0, this.audioContext.currentTime);
+    this.masterLimiter.ratio.setValueAtTime(20, this.audioContext.currentTime);
+    this.masterLimiter.attack.setValueAtTime(0.003, this.audioContext.currentTime);
+    this.masterLimiter.release.setValueAtTime(0.05, this.audioContext.currentTime);
+
     this.analyser = this.audioContext.createAnalyser();
     this.analyser.fftSize = 256;
 
-    this.masterGain.connect(this.analyser);
+    this.masterGain.connect(this.masterLimiter);
+    this.masterLimiter.connect(this.analyser);
     this.analyser.connect(this.audioContext.destination);
 
     // Crossfade gain nodes
@@ -222,6 +232,8 @@ export class AudioEngine {
         current.pause();
         current.seek(0);
         this.activeDeckId = this.activeDeckId === 'A' ? 'B' : 'A';
+        this.deckA.setPlaybackRate(1.0);
+        this.deckB.setPlaybackRate(1.0);
         this.isTransitioning = false;
         if (onComplete) onComplete();
       }
@@ -230,21 +242,34 @@ export class AudioEngine {
 
   /**
    * Execute an automated transition guided by an intelligent TransitionPlan.
+   *
+   * @param plan Transition plan with cues and EQ automation
+   * @param enableTempoPitchSync Optional turntable tempo pitch stretching (false by default for Apple Music parity)
+   * @param onComplete Callback invoked when the transition completes
    */
   public async executeSmartTransition(
     plan: TransitionPlan,
+    enableTempoPitchSync: boolean | (() => void) = false,
     onComplete?: () => void
   ): Promise<void> {
     if (this.isTransitioning) return;
     this.isTransitioning = true;
 
+    const cb = typeof enableTempoPitchSync === 'function' ? enableTempoPitchSync : onComplete;
+    const pitchSync = typeof enableTempoPitchSync === 'boolean' ? enableTempoPitchSync : false;
+
     await this.resumeContext();
 
-    await this.synchronizer.executeTransition(plan, this.activeDeckId, () => {
-      this.activeDeckId = this.activeDeckId === 'A' ? 'B' : 'A';
+    try {
+      await this.synchronizer.executeTransition(plan, this.activeDeckId, pitchSync, () => {
+        this.activeDeckId = this.activeDeckId === 'A' ? 'B' : 'A';
+        this.isTransitioning = false;
+        if (cb) cb();
+      });
+    } catch (err) {
       this.isTransitioning = false;
-      if (onComplete) onComplete();
-    });
+      throw err;
+    }
   }
 
   public setCrossfadePosition(pos: number): void {

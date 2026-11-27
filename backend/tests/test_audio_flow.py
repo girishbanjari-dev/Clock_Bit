@@ -12,7 +12,8 @@ client = TestClient(app)
 def test_audio_import_and_stream_flow():
     """Verify that importing an audio file extracts duration and serves it via /stream."""
     sample_rate = 44100
-    audio_data = np.sin(2 * np.pi * 440 * np.linspace(0, 3, sample_rate * 3))
+    noise = np.random.uniform(-0.001, 0.001, sample_rate * 3)
+    audio_data = (np.sin(2 * np.pi * 440 * np.linspace(0, 3, sample_rate * 3)) + noise).astype(np.float32)
     buffer = io.BytesIO()
     sf.write(buffer, audio_data, sample_rate, format="WAV")
     buffer.seek(0)

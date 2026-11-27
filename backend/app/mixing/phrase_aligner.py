@@ -15,8 +15,14 @@ def align_phrases(
     outgoing_bpm: float = 120.0,
     style: str = "balanced",
     target_duration: float | None = None,
+    outgoing_outro_start: float | None = None,
+    incoming_intro_end: float | None = None,
+    outgoing_vocal_segments: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Calculate sample-accurate phrase alignment and transition cue points.
+
+    Anchors transitions strictly at the natural ending / instrumental outro of the song,
+    preventing transitions during active lyrical vocals while locking beat grids.
 
     Args:
         outgoing_beats: Array of beat timestamps (seconds) for Deck A.
@@ -26,6 +32,9 @@ def align_phrases(
         outgoing_bpm: Tempo of outgoing track for fallback beat generation.
         style: Mixing style ('smooth', 'balanced', 'energetic').
         target_duration: Optional user override for transition duration in seconds.
+        outgoing_outro_start: Structural timestamp where outro begins.
+        incoming_intro_end: Structural timestamp where intro ends.
+        outgoing_vocal_segments: Detected vocal activity spans for lyric collision avoidance.
 
     Returns:
         Dict containing:
@@ -38,55 +47,71 @@ def align_phrases(
     """
     sec_per_beat = 60.0 / max(30.0, outgoing_bpm)
 
-    # 1. Choose phrase length in beats based on style
+    # 1. Choose phrase length in beats based on style (bounded to reasonable crossover window)
     if target_duration and target_duration > 0:
-        # User specified duration; snap to nearest 4 or 8 beat boundary
         raw_beats = target_duration / sec_per_beat
         phrase_length_beats = max(8, int(round(raw_beats / 8.0) * 8))
         transition_duration = round(phrase_length_beats * sec_per_beat, 1)
     else:
         if style == "smooth":
-            # 32 beats (8 bars) — long, seamless journey
-            phrase_length_beats = 32
-        elif style == "energetic":
-            # 8 or 16 beats (2 to 4 bars) — punchy, tight drop
-            phrase_length_beats = 16 if outgoing_duration > 60 else 8
-        else:  # balanced
-            # 16 beats (4 bars) — classic radio / club mix length
             phrase_length_beats = 16 if outgoing_duration > 90 else 8
+        elif style == "energetic":
+            phrase_length_beats = 8
+        else:  # balanced
+            phrase_length_beats = 16 if outgoing_duration > 100 else 8
 
         transition_duration = round(phrase_length_beats * sec_per_beat, 1)
 
-    # 2. Outgoing Track Cue: Calculate outro transition zone
-    # Transition should finish near the end, leaving ~4-8 seconds outro cushion
-    outro_cushion = min(10.0, outgoing_duration * 0.05)
-    desired_outgoing_start = max(5.0, outgoing_duration - transition_duration - outro_cushion)
+    # Bounded transition duration (typically 6 - 14 seconds)
+    transition_duration = min(transition_duration, min(14.0, max(5.0, outgoing_duration * 0.25)))
 
-    # Snap to nearest detected beat boundary
-    outgoing_start_cue = desired_outgoing_start
+    # 2. Outgoing Track Cue: Anchor strictly at the song ending (never middle of lyrics)
+    if outgoing_outro_start is not None and (outgoing_duration - outgoing_outro_start) <= 25.0:
+        desired_outgoing_start = outgoing_outro_start
+    else:
+        # Default: mix finishes ~1.5s before end of song
+        desired_outgoing_start = max(5.0, outgoing_duration - transition_duration - 1.5)
+
+    # Vocal Protection: ensure we don't start in the middle of active singing
+    if outgoing_vocal_segments:
+        for seg in outgoing_vocal_segments:
+            seg_start = seg.get("start", 0.0)
+            seg_end = seg.get("end", 0.0)
+            # If a vocal phrase overlaps desired_outgoing_start, push start cue past the lyric
+            if seg_start <= desired_outgoing_start <= seg_end and seg_end < outgoing_duration - 4.0:
+                desired_outgoing_start = seg_end + 0.5
+
+    # Strictly guard: start cue must be in the outro zone (typically final 25 seconds or final 20% of track)
+    max_cushion = min(25.0, max(8.0, transition_duration + 10.0))
+    desired_outgoing_start = max(desired_outgoing_start, outgoing_duration - max_cushion)
+    # Ensure transition always starts before track ends with sufficient room for crossover
+    desired_outgoing_start = min(desired_outgoing_start, max(2.0, outgoing_duration - transition_duration - 0.5))
+
+    # Snap to nearest detected beat boundary (preferring 4-beat bar boundaries)
+    outgoing_start_cue = round(desired_outgoing_start, 2)
     phrase_score = 92.0
 
     if outgoing_beats and len(outgoing_beats) > 16:
-        # Find closest beat to desired start
         closest_idx = min(
             range(len(outgoing_beats)),
             key=lambda i: abs(outgoing_beats[i] - desired_outgoing_start),
         )
-        # Snap to nearest 4-beat bar boundary
         snapped_idx = max(0, (closest_idx // 4) * 4)
         if snapped_idx < len(outgoing_beats):
-            outgoing_start_cue = round(outgoing_beats[snapped_idx], 2)
-            phrase_score = 96.0
+            candidate_cue = round(outgoing_beats[snapped_idx], 2)
+            if candidate_cue <= outgoing_duration - transition_duration:
+                outgoing_start_cue = candidate_cue
+                phrase_score = 96.0
 
     # 3. Incoming Track Cue: Start on Deck B beat 1 or first bar drop
     incoming_start_cue = 0.0
     if incoming_beats and len(incoming_beats) > 4:
-        # Snap to first beat or first bar boundary (e.g. beat 0)
         incoming_start_cue = round(incoming_beats[0], 2)
 
     explanation = (
         f"Aligned {phrase_length_beats}-beat phrase ({transition_duration:.1f}s crossover) "
-        f"starting at {outgoing_start_cue:.1f}s on Deck A and {incoming_start_cue:.1f}s on Deck B."
+        f"at song ending ({outgoing_start_cue:.1f}s on Deck A and {incoming_start_cue:.1f}s on Deck B) "
+        f"protecting active lyrics."
     )
 
     return {

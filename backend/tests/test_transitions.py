@@ -77,6 +77,20 @@ def test_phrase_aligner():
     assert res["incoming_start_cue"] == 0.0
     assert res["transition_duration"] > 0.0
 
+    # With structural phrase boundaries
+    res_struct = align_phrases(
+        outgoing_beats=outgoing_beats,
+        outgoing_duration=120.0,
+        incoming_beats=incoming_beats,
+        incoming_duration=120.0,
+        outgoing_bpm=120.0,
+        style="balanced",
+        outgoing_outro_start=104.0,
+        incoming_intro_end=16.0,
+    )
+    assert res_struct["phrase_score"] >= 90.0
+    assert abs(res_struct["outgoing_start_cue"] - 104.0) <= 2.0
+
 
 def test_energy_and_vocal_matcher():
     """Verify energy and vocal dynamics scoring."""

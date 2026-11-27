@@ -13,6 +13,8 @@ import type {
   TransitionPlanRequest,
   CompatibilityItem,
   TransitionHistoryItem,
+  SmartShuffleResponse,
+  LyricsResponse,
 } from '../types';
 
 const api = axios.create({
@@ -150,4 +152,54 @@ export async function getTransitionHistory(limit = 20): Promise<TransitionHistor
   });
   return data;
 }
+
+export async function getSmartShuffleOrder(
+  currentTrackId: number | null,
+  trackIds: number[],
+  options?: {
+    recent_track_ids?: number[];
+    energy_preference?: string;
+    diversity_level?: string;
+    transition_duration?: number;
+  }
+): Promise<SmartShuffleResponse> {
+  const { data } = await api.post<SmartShuffleResponse>('/transitions/smart-shuffle', {
+    current_track_id: currentTrackId,
+    track_ids: trackIds,
+    recent_track_ids: options?.recent_track_ids || [],
+    energy_preference: options?.energy_preference || 'balanced',
+    diversity_level: options?.diversity_level || 'balanced',
+    transition_duration: options?.transition_duration || 8.0,
+  });
+  return data;
+}
+
+// ── Lyrics ───────────────────────────────────────────────────────────────────
+
+export async function getTrackLyrics(trackId: number, forceRefresh = false): Promise<LyricsResponse> {
+  const { data } = await api.get<LyricsResponse>(`/lyrics/track/${trackId}`, {
+    params: { force_refresh: forceRefresh },
+    timeout: 7000,
+  });
+  return data;
+}
+
+export async function searchLyrics(query: string): Promise<any[]> {
+  const { data } = await api.get<any[]>('/lyrics/search', {
+    params: { q: query },
+    timeout: 7000,
+  });
+  return data;
+}
+
+export async function saveCustomLyrics(payload: {
+  track_id: number;
+  plain_lyrics?: string;
+  synced_lyrics?: string;
+  instrumental?: boolean;
+}): Promise<LyricsResponse> {
+  const { data } = await api.post<LyricsResponse>('/lyrics/save', payload);
+  return data;
+}
+
 

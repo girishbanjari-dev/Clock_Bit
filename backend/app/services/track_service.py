@@ -114,15 +114,25 @@ def extract_title_from_filename(filename: str) -> str:
 
 
 def delete_track_file(file_path: str) -> bool:
-    """Delete a track's audio file from storage.
+    """Delete a track's audio file from storage safely.
+
+    Verifies the file path is contained within the managed storage directory.
 
     Args:
         file_path: Path to the audio file.
 
     Returns:
-        True if the file was deleted, False if it was not found.
+        True if the file was deleted, False if it was not found or outside storage.
     """
-    path = Path(file_path)
+    path = Path(file_path).resolve()
+    base_dir = settings.music_storage_resolved.resolve()
+    try:
+        path.relative_to(base_dir)
+    except ValueError:
+        if not str(path).lower().startswith(str(base_dir).lower()):
+            logger.warning("Refusing to delete file outside music storage: %s", file_path)
+            return False
+
     if path.exists():
         path.unlink()
         return True

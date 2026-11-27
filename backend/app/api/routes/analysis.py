@@ -61,6 +61,8 @@ def run_analysis_task(track_id: int) -> None:
         analysis.key_confidence = res["key_confidence"]
         analysis.energy = res["energy"]
         analysis.beat_positions = json.dumps(res["beat_positions"])
+        analysis.phrase_boundaries = json.dumps(res.get("phrase_boundaries", {}))
+        analysis.vocal_activity = json.dumps(res.get("vocal_activity", {}))
         analysis.analysis_status = AnalysisStatus.COMPLETED
 
         # If track duration was missing or 0, update it

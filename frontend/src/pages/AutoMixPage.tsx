@@ -13,6 +13,7 @@ import { DeckCard } from '../components/dj/DeckCard';
 import { MixerSection } from '../components/dj/MixerSection';
 import { TransitionPlanCard } from '../components/dj/TransitionPlanCard';
 import { TrackRecommendationsCard } from '../components/dj/TrackRecommendationsCard';
+import { TransitionHistoryCard } from '../components/dj/TransitionHistoryCard';
 
 export function AutoMixPage() {
   const { deckA, deckB, loadTrackToDeck } = usePlayerStore();
@@ -80,10 +81,11 @@ export function AutoMixPage() {
         </div>
       </div>
 
-      {/* Phase 5: Intelligent Transitions & Recommendations */}
+      {/* Phase 5, 6 & 7: Intelligent Transitions, Recommendations & History */}
       <div className="space-y-6">
         <TransitionPlanCard />
         <TrackRecommendationsCard />
+        <TransitionHistoryCard />
       </div>
     </div>
   );

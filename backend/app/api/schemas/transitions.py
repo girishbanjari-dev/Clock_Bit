@@ -95,3 +95,36 @@ class TransitionHistoryResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class SmartShuffleRequest(BaseModel):
+    """Request payload to intelligently order tracks by BPM and harmonic compatibility."""
+
+    current_track_id: int | None = Field(default=None, description="Anchor track currently playing")
+    track_ids: list[int] = Field(default_factory=list, description="IDs of queue/playlist tracks to reorder")
+    recent_track_ids: list[int] = Field(default_factory=list, description="IDs of recently played tracks to exclude")
+    energy_preference: str = Field(default="balanced", description="smooth, balanced, or energetic")
+    diversity_level: str = Field(default="balanced", description="similarity, balanced, or variety")
+    transition_duration: float = Field(default=8.0, description="Target transition duration in seconds")
+
+
+class SmartShuffleItem(BaseModel):
+    """Item in the intelligently ordered smart shuffle sequence."""
+
+    track_id: int
+    title: str
+    artist: str | None = None
+    bpm: float | None = None
+    camelot_key: str | None = None
+    compatibility_score: float = 100.0
+    reason: str = "Harmonic beat match"
+    bpm_difference: float | None = None
+    harmonic_relationship: str | None = None
+    planned_duration: float | None = None
+    explanation: str | None = None
+
+
+class SmartShuffleResponse(BaseModel):
+    """Response containing the intelligently ordered track list."""
+
+    ordered_tracks: list[SmartShuffleItem]

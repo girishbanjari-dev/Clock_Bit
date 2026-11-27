@@ -39,22 +39,32 @@ export class BeatSynchronizer {
   public async executeTransition(
     plan: TransitionPlan,
     activeDeck: 'A' | 'B',
+    enableTempoPitchSync: boolean | (() => void) = false,
     onComplete?: () => void
   ): Promise<void> {
     if (this.isSynchronizing) return;
     this.isSynchronizing = true;
 
+    const cb = typeof enableTempoPitchSync === 'function' ? enableTempoPitchSync : onComplete;
+    const pitchSync = typeof enableTempoPitchSync === 'boolean' ? enableTempoPitchSync : false;
+
     const outgoingDeck = activeDeck === 'A' ? this.deckA : this.deckB;
     const incomingDeck = activeDeck === 'A' ? this.deckB : this.deckA;
 
     try {
-      // 1. Sync Tempo: apply pitch adjustment to incoming deck
-      if (plan.tempo_adjustment && Math.abs(plan.tempo_adjustment - 1.0) < 0.20) {
+      // 1. Playback Rate & Pitch: Retain 100% normal original audio (1.00x)
+      // Songs must never be pitch-shifted or tempo-warped during Apple Music automix.
+      // Beat matching is achieved via sample-accurate downbeat drop cueing and Smart Shuffle.
+      if (pitchSync && plan.tempo_adjustment && Math.abs(plan.tempo_adjustment - 1.0) < 0.20) {
         incomingDeck.setPlaybackRate(plan.tempo_adjustment);
+      } else {
+        incomingDeck.setPlaybackRate(1.0);
+        outgoingDeck.setPlaybackRate(1.0);
       }
 
       // 2. Cue incoming deck to scheduled drop point
-      incomingDeck.seek(plan.incoming_start_cue);
+      const cuePoint = isFinite(plan.incoming_start_cue) ? Math.max(0, plan.incoming_start_cue) : 0;
+      incomingDeck.seek(cuePoint);
 
       // 3. Setup initial EQ states from automation plan
       if (plan.eq_automation && plan.eq_automation.length > 0) {
@@ -71,7 +81,7 @@ export class BeatSynchronizer {
         incomingDeck.eq.setHigh(inEQ.high);
       }
 
-      // 4. Start incoming deck playback
+      // 4. Start incoming deck playback safely
       await incomingDeck.play();
 
       // 5. Schedule intermediate EQ points (e.g. Bass Swap at midpoint)
@@ -95,18 +105,31 @@ export class BeatSynchronizer {
 
       // 6. Execute crossfader transition across plan duration
       const targetPos = activeDeck === 'A' ? 1.0 : -1.0;
+      const transitionDuration = isFinite(plan.duration) && plan.duration > 0 ? plan.duration : 8;
       await new Promise<void>((resolve) => {
-        this.crossfader.animateTo(targetPos, plan.duration, undefined, () => {
-          resolve();
-        });
+        let finished = false;
+        const done = () => {
+          if (!finished) {
+            finished = true;
+            resolve();
+          }
+        };
+        this.crossfader.animateTo(targetPos, transitionDuration, undefined, done);
+        // Fallback safety timeout so transition never hangs
+        setTimeout(done, (transitionDuration + 1.5) * 1000);
       });
 
-      // 7. Transition Complete: Pause outgoing deck & reset EQs
+      // 7. Transition Complete: Clear scheduled tasks, pause outgoing deck & reset EQs
+      this.scheduler.clearAll();
       outgoingDeck.pause();
+      outgoingDeck.seek(0);
       outgoingDeck.eq.reset();
       incomingDeck.eq.reset();
 
-      onComplete?.();
+      // Guarantee incoming deck retains 1.0 original audio pitch and rate
+      incomingDeck.setPlaybackRate(1.0);
+
+      cb?.();
     } finally {
       this.isSynchronizing = false;
     }

@@ -207,7 +207,15 @@ async def stream_track(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
-    audio_path = Path(track.file_path)
+    audio_path = Path(track.file_path).resolve()
+    base_dir = settings.music_storage_resolved.resolve()
+    # Normalize paths for cross-platform containment verification
+    try:
+        audio_path.relative_to(base_dir)
+    except ValueError:
+        if not str(audio_path).lower().startswith(str(base_dir).lower()):
+            raise HTTPException(status_code=403, detail="Access denied: audio path outside storage directory.")
+
     if not audio_path.exists():
         raise HTTPException(status_code=404, detail="Audio file not found on storage disk.")
 

@@ -104,10 +104,143 @@ Delete a playlist.
 
 ---
 
-## Analysis (Phase 3 Stub)
+## Analysis
 
 ### `POST /api/tracks/{id}/analyze`
-Queue acoustic analysis (BPM, beat grid, key, energy) for a track.
+Queue acoustic analysis (BPM, beat grid, musical key, energy profiles, phrase structure, vocal activity) for a track.
 
 ### `GET /api/tracks/{id}/analysis`
-Get analysis results for a track.
+Get full acoustic intelligence analysis results for a track.
+
+### `GET /api/tracks/{id}/waveform`
+Get normalized peak audio waveform data for frontend visual scrubbing.
+
+---
+
+## Transitions & DJ Intelligence
+
+### `POST /api/transitions/plan`
+Compute an intelligent DJ transition plan between two tracks with 5-factor scoring, Camelot harmonic alignment, tempo pitch stretching, and sample-accurate EQ curves.
+
+- **Body:**
+```json
+{
+  "from_track_id": 1,
+  "to_track_id": 2,
+  "style": "balanced",
+  "target_duration": 8,
+  "bass_management": true,
+  "vocal_protection": true
+}
+```
+
+### `GET /api/transitions/recommendations/{track_id}`
+Rank all library tracks by harmonic and BPM compatibility with the specified active track.
+
+### `POST /api/transitions/history`
+Log an executed automated transition event with scores, durations, and user ratings.
+
+### `GET /api/transitions/history`
+Retrieve recent transition execution logs and mixing metrics.
+
+### `POST /api/transitions/smart-shuffle`
+Intelligently sequences queue and playlist tracks using 6-factor compatibility scoring (25% BPM, 20% Harmonic Camelot Key, 20% Energy trajectory, 20% Phrase boundary, 10% Vocal clash protection, 5% Artist/Album variety) and temperature-based softmax candidate sampling.
+
+- **Body:**
+```json
+{
+  "current_track_id": 1,
+  "track_ids": [2, 3, 4, 5],
+  "recent_track_ids": [10, 11],
+  "energy_preference": "balanced",
+  "diversity_level": "balanced",
+  "transition_duration": 8
+}
+```
+- **Response (200 OK):**
+```json
+{
+  "ordered_tracks": [
+    {
+      "track_id": 3,
+      "title": "Song Title",
+      "artist": "Artist Name",
+      "bpm": 124.0,
+      "camelot_key": "9B",
+      "compatibility_score": 94.5,
+      "reason": "Adjacent Camelot Step (122 → 124 BPM)",
+      "bpm_difference": 2.0,
+      "harmonic_relationship": "Adjacent Camelot Step",
+      "planned_duration": 8.0,
+      "explanation": "Harmonic match on 9B, BPM delta +2.0, balanced energy progression"
+    }
+  ]
+}
+```
+
+---
+
+## Lyrics & Karaoke Sync (LRCLIB Integration)
+
+### `GET /api/lyrics/track/{track_id}`
+Retrieve synchronized lyrics for a local track. Automatically queries local database cache first; if not found, queries LRCLIB open-source database (`https://lrclib.net`) using exact signature matching (title, artist, album, duration), parses standard LRC and word-level karaoke, and caches the result.
+
+- **Query Parameters**:
+  - `force_refresh` (bool, default `false`): Force re-fetching from LRCLIB bypassing cache.
+
+- **Response (200 OK):**
+```json
+{
+  "track_id": 1,
+  "provider": "lrclib",
+  "provider_record_id": 123456,
+  "title": "Bohemian Rhapsody",
+  "artist": "Queen",
+  "album": "A Night at the Opera",
+  "duration": 354.0,
+  "plain_lyrics": "Is this the real life?\nIs this just fantasy?...",
+  "synced_lyrics": "[00:12.50]Is this the real life?\n[00:16.20]Is this just fantasy?...",
+  "lines": [
+    {
+      "time": 12.5,
+      "text": "Is this the real life?",
+      "words": [
+        { "time": 12.5, "text": "Is" },
+        { "time": 13.0, "text": "this" },
+        { "time": 13.5, "text": "the" },
+        { "time": 14.0, "text": "real" },
+        { "time": 14.5, "text": "life?" }
+      ]
+    }
+  ],
+  "language": "en",
+  "has_synced": true,
+  "has_word_sync": true,
+  "fetch_status": "success",
+  "last_fetched": "2026-11-20T18:00:00Z",
+  "instrumental": false,
+  "source": "lrclib"
+}
+```
+
+### `GET /api/lyrics/search`
+Search LRCLIB open-source database by custom query.
+
+- **Query Parameters**:
+  - `q` (string, required): Free-text search query (e.g. `Queen Bohemian Rhapsody`).
+
+- **Response (200 OK):**
+Array of matching LRCLIB records with `id`, `trackName`, `artistName`, `albumName`, `duration`, `syncedLyrics`, `plainLyrics`, `instrumental`.
+
+### `POST /api/lyrics/save`
+Manually link or update custom lyrics for a track.
+
+- **Body:**
+```json
+{
+  "track_id": 1,
+  "plain_lyrics": "Line 1\nLine 2",
+  "synced_lyrics": "[00:10.00]Line 1\n[00:20.00]Line 2",
+  "instrumental": false
+}
+```

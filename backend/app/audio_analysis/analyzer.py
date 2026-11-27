@@ -18,6 +18,8 @@ from app.audio_analysis.beat_detector import detect_beats
 from app.audio_analysis.key_detector import detect_key
 from app.audio_analysis.energy_analyzer import analyze_energy
 from app.audio_analysis.waveform_generator import generate_waveform_peaks
+from app.audio_analysis.vocal_detector import detect_vocal_activity
+from app.audio_analysis.phrase_classifier import classify_structure
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +62,16 @@ def analyze_track_audio(file_path: Path, track_id: int) -> dict[str, Any]:
     # 6. Engine 4: Energy & Dynamics Analysis
     energy_data = analyze_energy(y=y, sr=sr, onset_envelope=onset_env)
 
-    # 7. Waveform Peak Generation
+    # 7. Engine 5: Structure & Phrase Classification
+    structure_data = classify_structure(y=y, sr=sr, bpm=bpm)
+
+    # 8. Engine 6: Vocal Activity Detection
+    vocal_data = detect_vocal_activity(y=y, sr=sr)
+
+    # 9. Waveform Peak Generation
     waveform_peaks = generate_waveform_peaks(y=y, num_peaks=200)
 
-    # 8. Cache waveform to storage/waveforms/{track_id}.json
+    # 10. Cache waveform to storage/waveforms/{track_id}.json
     waveform_dir = settings.waveform_path_resolved
     waveform_dir.mkdir(parents=True, exist_ok=True)
     waveform_file = waveform_dir / f"{track_id}.json"
@@ -94,6 +102,8 @@ def analyze_track_audio(file_path: Path, track_id: int) -> dict[str, Any]:
         "energy_details": energy_data,
         "beat_positions": beat_data["beat_positions"],
         "beat_details": beat_data,
+        "phrase_boundaries": structure_data,
+        "vocal_activity": vocal_data,
         "waveform": waveform_peaks,
         "duration": round(duration, 2),
     }

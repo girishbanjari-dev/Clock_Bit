@@ -8,12 +8,17 @@ from sqlalchemy.orm import Session
 from app.database.connection import get_db
 from app.database.models import Track, TransitionHistory
 from app.mixing.transition_planner import plan_transition
+from app.mixing.smart_shuffle import optimize_smart_shuffle
+from app.mixing.shuffle_config import SmartShuffleSettings
 from app.api.schemas.transitions import (
     TransitionPlanRequest,
     TransitionPlanResponse,
     CompatibilityItemResponse,
     TransitionHistoryCreate,
     TransitionHistoryResponse,
+    SmartShuffleRequest,
+    SmartShuffleResponse,
+    SmartShuffleItem,
 )
 
 logger = logging.getLogger(__name__)
@@ -89,9 +94,9 @@ def get_track_recommendations(
                     track_id=cand.id,
                     title=cand.title,
                     artist=cand.artist,
-                    bpm=plan["scores"]["bpm_score"],
+                    bpm=cand.bpm or (cand.analysis.bpm if cand.analysis else 120.0),
                     camelot_key=plan["camelot_incoming"],
-                    energy=plan["scores"]["energy_score"],
+                    energy=cand.analysis.energy if cand.analysis else 65.0,
                     overall_score=plan["overall_score"],
                     rating=plan["rating"],
                     tempo_adjustment=plan["tempo_adjustment"],
@@ -179,3 +184,102 @@ def get_transition_history(
             )
         )
     return results
+
+
+@router.post("/smart-shuffle", response_model=SmartShuffleResponse)
+def get_smart_shuffle_order(
+    payload: SmartShuffleRequest,
+    db: Session = Depends(get_db),
+) -> Any:
+    """Intelligently sort tracks by harmonic key compatibility and BPM proximity.
+
+    Creates an unbroken harmonic and beat-matched progression for continuous playback.
+    """
+    track_ids = payload.track_ids
+    if not track_ids:
+        return SmartShuffleResponse(ordered_tracks=[])
+
+    # Fetch track entities and analyses from database
+    tracks = db.query(Track).filter(Track.id.in_(track_ids)).all()
+    track_map = {t.id: t for t in tracks}
+
+    candidate_dicts = []
+    for tid in track_ids:
+        t = track_map.get(tid)
+        if not t:
+            continue
+        bpm = t.bpm
+        musical_key = t.musical_key
+        energy = 65.0
+        key_conf = 0.85
+        phrases = None
+        beats = None
+        vocal_density = 0.15
+        if t.analysis:
+            bpm = bpm or t.analysis.bpm
+            musical_key = musical_key or t.analysis.musical_key
+            key_conf = t.analysis.key_confidence or 0.85
+            energy = t.analysis.energy or 65.0
+            phrases = t.analysis.phrase_boundaries
+            beats = t.analysis.beat_positions
+            vocal_density = 0.20 if t.analysis.vocal_activity else 0.15
+        candidate_dicts.append({
+            "id": t.id,
+            "title": t.title,
+            "artist": t.artist,
+            "album": t.album,
+            "bpm": bpm or 120.0,
+            "musical_key": musical_key or "8B",
+            "key_confidence": key_conf,
+            "energy": energy,
+            "phrase_boundaries": phrases,
+            "beat_positions": beats,
+            "vocal_density": vocal_density,
+        })
+
+    current_dict = None
+    if payload.current_track_id:
+        cur_track = db.query(Track).filter(Track.id == payload.current_track_id).first()
+        if cur_track:
+            bpm = cur_track.bpm
+            musical_key = cur_track.musical_key
+            energy = 65.0
+            key_conf = 0.85
+            phrases = None
+            beats = None
+            vocal_density = 0.15
+            if cur_track.analysis:
+                bpm = bpm or cur_track.analysis.bpm
+                musical_key = musical_key or cur_track.analysis.musical_key
+                key_conf = cur_track.analysis.key_confidence or 0.85
+                energy = cur_track.analysis.energy or 65.0
+                phrases = cur_track.analysis.phrase_boundaries
+                beats = cur_track.analysis.beat_positions
+                vocal_density = 0.20 if cur_track.analysis.vocal_activity else 0.15
+            current_dict = {
+                "id": cur_track.id,
+                "title": cur_track.title,
+                "artist": cur_track.artist,
+                "album": cur_track.album,
+                "bpm": bpm or 120.0,
+                "musical_key": musical_key or "8B",
+                "key_confidence": key_conf,
+                "energy": energy,
+                "phrase_boundaries": phrases,
+                "beat_positions": beats,
+                "vocal_density": vocal_density,
+            }
+
+    custom_settings = SmartShuffleSettings(
+        energy_preference=payload.energy_preference,  # type: ignore
+        diversity_level=payload.diversity_level,      # type: ignore
+        transition_duration=payload.transition_duration,
+    )
+
+    ordered = optimize_smart_shuffle(
+        candidate_dicts,
+        current_track=current_dict,
+        recent_track_ids=payload.recent_track_ids,
+        settings=custom_settings,
+    )
+    return SmartShuffleResponse(ordered_tracks=[SmartShuffleItem(**item) for item in ordered])

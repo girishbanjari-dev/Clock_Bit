@@ -5,8 +5,7 @@
  * transition duration controls, and master balance visualizer.
  */
 
-import { useState } from 'react';
-import { Sliders, Disc3, Sparkles } from 'lucide-react';
+import { Sliders, Disc3, Sparkles, Shield, Flame, Activity } from 'lucide-react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 
 export function MixerSection() {
@@ -18,9 +17,17 @@ export function MixerSection() {
     activeDeckId,
     mode,
     setMode,
+    bassManagement,
+    vocalProtection,
+    beatMatching,
+    transitionDuration,
+    setBassManagement,
+    setVocalProtection,
+    setBeatMatching,
+    setTransitionDuration,
+    transitionPlan,
+    executeSmartTransition,
   } = usePlayerStore();
-
-  const [transitionDuration, setTransitionDuration] = useState(8);
 
   const targetDeck = activeDeckId === 'A' ? 'Deck B' : 'Deck A';
 
@@ -29,7 +36,20 @@ export function MixerSection() {
   const deckBPercent = 100 - deckAPercent;
 
   const handleAutoTransition = () => {
-    void autoCrossfade(transitionDuration);
+    const outgoing = activeDeckId === 'A' ? usePlayerStore.getState().deckA.track : usePlayerStore.getState().deckB.track;
+    const incoming = activeDeckId === 'A' ? usePlayerStore.getState().deckB.track : usePlayerStore.getState().deckA.track;
+
+    if (
+      transitionPlan &&
+      outgoing &&
+      incoming &&
+      transitionPlan.from_track_id === outgoing.id &&
+      transitionPlan.to_track_id === incoming.id
+    ) {
+      void executeSmartTransition();
+    } else {
+      void autoCrossfade(transitionDuration);
+    }
   };
 
   return (
@@ -99,6 +119,45 @@ export function MixerSection() {
             ? `Transitioning to ${targetDeck}...`
             : `Transition to ${targetDeck} (${transitionDuration}s)`}
         </button>
+
+        {/* Phase 6: Advanced AI Mixing Feature Toggles */}
+        <div className="grid grid-cols-3 gap-2 pt-1 text-[10px]">
+          <button
+            onClick={() => setBassManagement(!bassManagement)}
+            className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1 font-semibold transition-all cursor-pointer border ${
+              bassManagement
+                ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300'
+                : 'bg-white/5 border-white/5 text-zinc-500'
+            }`}
+          >
+            <Flame size={11} className={bassManagement ? 'text-indigo-400' : 'text-zinc-600'} />
+            Bass Swap
+          </button>
+
+          <button
+            onClick={() => setVocalProtection(!vocalProtection)}
+            className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1 font-semibold transition-all cursor-pointer border ${
+              vocalProtection
+                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                : 'bg-white/5 border-white/5 text-zinc-500'
+            }`}
+          >
+            <Shield size={11} className={vocalProtection ? 'text-emerald-400' : 'text-zinc-600'} />
+            Vocal Guard
+          </button>
+
+          <button
+            onClick={() => setBeatMatching(!beatMatching)}
+            className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1 font-semibold transition-all cursor-pointer border ${
+              beatMatching
+                ? 'bg-cyan-500/15 border-cyan-500/30 text-cyan-300'
+                : 'bg-white/5 border-white/5 text-zinc-500'
+            }`}
+          >
+            <Activity size={11} className={beatMatching ? 'text-cyan-400' : 'text-zinc-600'} />
+            Beat Sync
+          </button>
+        </div>
       </div>
 
       {/* Crossfader Section */}
