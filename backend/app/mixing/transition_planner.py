@@ -13,18 +13,16 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Track, TrackAnalysis, AnalysisStatus
 from app.audio_analysis.analyzer import analyze_track_audio
+from app.mixing.automix import build_eq_automation, describe_blend, plan_blend
 from app.mixing.bpm_matcher import calculate_bpm_compatibility
 from app.mixing.harmonic_matcher import calculate_harmonic_compatibility
 from app.mixing.phrase_aligner import align_phrases
 from app.mixing.energy_matcher import calculate_energy_compatibility
 from app.mixing.vocal_matcher import calculate_vocal_compatibility
 from app.mixing.transition_scorer import calculate_transition_score
+from app.services.mix_profile_service import get_mix_profile
 
 logger = logging.getLogger(__name__)
-
-# Mid-range cut applied to whichever song should not be sung over the other
-VOCAL_DUCK_DB = -9.0
-
 
 def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
     """Ensure track has an active analysis, running the pipeline if necessary."""
@@ -111,6 +109,8 @@ def plan_transition(
     target_duration: float | None = None,
     bass_management: bool = True,
     vocal_protection: bool = True,
+    precise: bool = True,
+    beat_matching: bool = True,
 ) -> dict[str, Any]:
     """Generate an intelligent, sample-accurate transition plan between two tracks.
 
@@ -122,6 +122,9 @@ def plan_transition(
         target_duration: Optional custom transition duration in seconds.
         bass_management: Whether to generate bass-swap EQ automation curves.
         vocal_protection: Whether to apply vocal anti-clash ducking.
+        precise: Whether to line up the beats from the audio itself. Turned off
+            when only scoring many pairs, as it may have to read both files.
+        beat_matching: Whether to line up beats and glide between the tempos.
 
     Returns:
         Complete transition plan dictionary with scores, cues, duration, and automation.
@@ -139,6 +142,12 @@ def plan_transition(
 
     analysis_from = _ensure_track_analyzed(track_from, db)
     analysis_to = _ensure_track_analyzed(track_to, db)
+
+    profile_from = get_mix_profile(track_from, db) if precise else None
+    profile_to = get_mix_profile(track_to, db) if precise else None
+    for analysis, profile in ((analysis_from, profile_from), (analysis_to, profile_to)):
+        if profile and profile["bpm"]:
+            analysis["bpm"] = profile["bpm"]
 
     # 1. BPM Compatibility & Tempo Pitch Adjustment
     bpm_res = calculate_bpm_compatibility(
@@ -198,75 +207,37 @@ def plan_transition(
         vocal_score=vocal_res["score"],
     )
 
-    # 7. Select Transition Strategy
-    if bass_management and bpm_res["score"] >= 70.0:
-        transition_type = "bass_swap"
-        eq_strategy = "Professional Bass-Swap (Incoming low-cut swapped at mid-transition)"
-    elif style == "energetic" and energy_res["delta"] > 15:
-        transition_type = "energy_drop"
-        eq_strategy = "High-Energy Drop with High-Pass Build"
-    elif harmonic_res["score"] >= 85.0:
-        transition_type = "smooth_blend"
-        eq_strategy = "Harmonic Equal-Power Blend with Gentle Mid EQ"
+    # 7. Blend: bar-accurate when both files could be read, estimated otherwise
+    if profile_from and profile_to:
+        blend = plan_blend(
+            profile_from, profile_to, harmonic_res["score"], style, target_duration, beat_matching
+        )
     else:
-        transition_type = "filter_fade"
-        eq_strategy = "Filter Fade to Mask Harmonic Disparity"
+        duration = phrase_res["transition_duration"]
+        blend = {
+            "beat_matched": False,
+            "beats": None,
+            "outgoing_bpm": None,
+            "incoming_bpm": None,
+            "duration": duration,
+            "outgoing_start_cue": phrase_res["outgoing_start_cue"],
+            "incoming_start_cue": phrase_res["incoming_start_cue"],
+            "swap_time": duration / 2.0,
+            "swap_length": duration / 4.0,
+        }
 
-    # 8. Generate EQ Automation Points
-    duration = phrase_res["transition_duration"]
-    eq_automation = []
-
-    if transition_type == "bass_swap":
-        # Professional 3-stage DJ bass swap:
-        # Start: Deck A full bass (0dB), Deck B bass killed (-24dB)
-        eq_automation.append({
-            "time_offset": 0.0,
-            "deck_a": {"low": 0.0, "mid": 0.0, "high": 0.0},
-            "deck_b": {"low": -24.0, "mid": -3.0, "high": 0.0},
-        })
-        # Midpoint (The Drop / Bass Swap): swap basslines instantaneously to prevent mud
-        mid_time = round(duration * 0.5, 2)
-        eq_automation.append({
-            "time_offset": mid_time,
-            "deck_a": {"low": -24.0, "mid": -2.0, "high": 0.0},
-            "deck_b": {"low": 0.0, "mid": 0.0, "high": 0.0},
-        })
-        # End: Deck A faded out, Deck B full
-        eq_automation.append({
-            "time_offset": duration,
-            "deck_a": {"low": -24.0, "mid": -12.0, "high": -12.0},
-            "deck_b": {"low": 0.0, "mid": 0.0, "high": 0.0},
-        })
-    else:
-        # Smooth equal-power curve
-        eq_automation.append({
-            "time_offset": 0.0,
-            "deck_a": {"low": 0.0, "mid": 0.0, "high": 0.0},
-            "deck_b": {"low": -6.0, "mid": -3.0, "high": 0.0},
-        })
-        eq_automation.append({
-            "time_offset": round(duration * 0.5, 2),
-            "deck_a": {"low": -3.0, "mid": -3.0, "high": 0.0},
-            "deck_b": {"low": -3.0, "mid": 0.0, "high": 0.0},
-        })
-        eq_automation.append({
-            "time_offset": duration,
-            "deck_a": {"low": -24.0, "mid": -24.0, "high": -24.0},
-            "deck_b": {"low": 0.0, "mid": 0.0, "high": 0.0},
-        })
-
-    # Vocal guard: when both songs have vocals, keep one singer back at a time
-    if vocal_protection and vocal_res["vocal_clash_risk"] != "LOW":
-        opening, midpoint = eq_automation[0], eq_automation[1]
-        opening["deck_b"]["mid"] = min(opening["deck_b"]["mid"], VOCAL_DUCK_DB)
-        midpoint["deck_a"]["mid"] = min(midpoint["deck_a"]["mid"], VOCAL_DUCK_DB)
+    # 8. EQ automation; when both songs have vocals, one singer is held back
+    duck_vocals = vocal_protection and vocal_res["vocal_clash_risk"] != "LOW"
+    eq_automation = build_eq_automation(blend, bass_management, duck_vocals)
+    transition_type = "beat_match" if blend["beat_matched"] else "soft_fade"
+    eq_strategy = "Bass swaps from one song to the other halfway" if bass_management else "Gentle mid and treble blend"
 
     # 9. Recommendations / DJ Tips
     recommendations = [
         bpm_res["explanation"],
         harmonic_res["explanation"],
         energy_res["explanation"],
-        phrase_res["explanation"],
+        describe_blend(blend) if "tempo_gap" in blend else phrase_res["explanation"],
         f"Strategy: {eq_strategy}.",
     ]
 
@@ -282,10 +253,14 @@ def plan_transition(
         "scores": score_res["breakdown"],
         "transition_type": transition_type,
         "eq_strategy": eq_strategy,
-        "duration": duration,
-        "outgoing_start_cue": phrase_res["outgoing_start_cue"],
-        "incoming_start_cue": phrase_res["incoming_start_cue"],
+        "duration": round(blend["duration"], 3),
+        "outgoing_start_cue": round(blend["outgoing_start_cue"], 3),
+        "incoming_start_cue": round(blend["incoming_start_cue"], 3),
         "tempo_adjustment": bpm_res["tempo_ratio"],
+        "beat_matched": blend["beat_matched"],
+        "beats": blend["beats"],
+        "outgoing_bpm": blend["outgoing_bpm"],
+        "incoming_bpm": blend["incoming_bpm"],
         "camelot_outgoing": harmonic_res["camelot_1"],
         "camelot_incoming": harmonic_res["camelot_2"],
         "eq_automation": eq_automation,

@@ -27,9 +27,15 @@ const FACTORS: { key: keyof TransitionPlan['scores']; label: string }[] = [
 function PlanDetails({ plan }: { plan: TransitionPlan }) {
   const facts = [
     { label: 'Starts at', value: formatTime(plan.outgoing_start_cue) },
-    { label: 'Length', value: `${plan.duration}s` },
+    { label: 'Length', value: plan.beats ? `${plan.beats} beats, ${Math.round(plan.duration)}s` : `${Math.round(plan.duration)}s` },
     { label: 'Key', value: `${plan.camelot_outgoing} → ${plan.camelot_incoming}` },
-    { label: 'Tempo gap', value: `${((plan.tempo_adjustment - 1) * 100).toFixed(1)}%` },
+    {
+      label: 'Tempo',
+      value:
+        plan.outgoing_bpm && plan.incoming_bpm
+          ? `${Math.round(plan.outgoing_bpm)} → ${Math.round(plan.incoming_bpm)} BPM`
+          : 'Not matched',
+    },
   ];
 
   return (

@@ -11,6 +11,7 @@ import type {
   ShuffleSettings,
 } from '../types';
 import { audioEngine } from '../audio/AudioEngine';
+import { fitBlend, LOCK_SECONDS } from '../audio/fitBlend';
 import type { CrossfadeCurve } from '../audio/CrossfadeEngine';
 import { fisherYatesShuffle } from '../audio/ShuffleQueue';
 import { useLibraryStore } from './useLibraryStore';
@@ -99,7 +100,8 @@ interface PlayerState extends Preferences {
   setBassManagement: (v: boolean) => void;
   setVocalProtection: (v: boolean) => void;
   setBeatMatching: (v: boolean) => void;
-  setTransitionDuration: (d: number) => void;
+  /** Set a fixed blend length, or 'auto' to fit each pair of songs. */
+  setTransitionDuration: (d: number | 'auto') => void;
   setMixingStyle: (style: MixingStyle) => void;
   setCrossfadeCurve: (curve: CrossfadeCurve) => void;
 
@@ -347,11 +349,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     if (!incoming.track || duration <= 10) return;
 
     const plan = state.transitionPlan;
-    const latestTrigger = Math.max(5, duration - (plan?.duration ?? state.transitionDuration) - 0.5);
-    // Keep the planned cue inside the outro so a mix never cuts a song short
     const trigger = plan
-      ? Math.min(latestTrigger, Math.max(duration - 22, plan.outgoing_start_cue))
-      : latestTrigger;
+      ? plan.outgoing_start_cue - (plan.beat_matched ? LOCK_SECONDS : 0)
+      : Math.max(5, duration - state.transitionDuration - 0.5);
     if (time >= trigger) void state.startTransition();
   });
 
@@ -675,34 +675,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     // ── Intelligent transitions ──────────────────────────────────────────────
 
     startTransition: async (maxDuration) => {
-      const { isCrossfading, transitionPlan: plan, transitionDuration, mode, beatMatching } = get();
+      const { isCrossfading, transitionPlan: plan, transitionDuration } = get();
       const { outgoing, incoming } = selectDecks(get());
       if (isCrossfading || !outgoing.track || !incoming.track) return;
 
-      // Never blend for longer than the outgoing song has left
-      const remaining = audioEngine.getDuration() - audioEngine.getCurrentTime();
-      const planned = plan?.duration ?? transitionDuration;
-      const duration = Math.max(
-        0.5,
-        Math.min(planned, maxDuration ?? Infinity, remaining > 0 ? remaining : Infinity)
-      );
-      const scale = duration / planned;
-      // Smart Mix keeps every song at its original tempo
-      const matchTempo = beatMatching && mode !== 'smart-mix';
+      const position = audioEngine.getCurrentTime();
+      const remaining = audioEngine.getDuration() - position;
+      const blend = fitBlend(plan, transitionDuration, position, remaining, maxDuration);
 
       set({ isCrossfading: true });
       patchDeck('A', { eq: FLAT_EQ });
       patchDeck('B', { eq: FLAT_EQ });
 
-      const completed = await audioEngine.transition({
-        duration,
-        incomingCue: plan?.incoming_start_cue,
-        tempoAdjustment: matchTempo ? plan?.tempo_adjustment : undefined,
-        eqAutomation: plan?.eq_automation.map((point) => ({
-          ...point,
-          time_offset: point.time_offset * scale,
-        })),
-      });
+      const completed = await audioEngine.transition(blend);
       if (!completed) {
         // Only reset if this mix is still the one on screen
         if (!audioEngine.isTransitioning) set({ isCrossfading: false });
@@ -716,8 +701,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             from_track_id: plan.from_track_id,
             to_track_id: plan.to_track_id,
             transition_score: plan.overall_score,
-            transition_duration: Math.round(duration * 10) / 10,
-            transition_type: plan.transition_type,
+            transition_duration: Math.round(blend.duration * 10) / 10,
+            transition_type: blend.sync ? 'beat_match' : 'soft_fade',
           });
           await get().fetchTransitionHistory();
         } catch (err) {
@@ -727,7 +712,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     fetchTransitionPlan: async () => {
-      const { bassManagement, vocalProtection, transitionDuration, mixingStyle, transitionPlan } = get();
+      const { bassManagement, vocalProtection, beatMatching, mixingStyle, transitionPlan } = get();
+      const { autoDuration, transitionDuration } = get();
       const { outgoing, incoming } = selectDecks(get());
       const token = ++planToken;
       const from = outgoing.track?.id;
@@ -744,7 +730,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           from_track_id: from,
           to_track_id: to,
           style: mixingStyle,
-          target_duration: transitionDuration,
+          target_duration: autoDuration ? undefined : transitionDuration,
+          beat_matching: beatMatching,
           bass_management: bassManagement,
           vocal_protection: vocalProtection,
         });
@@ -789,8 +776,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     setBassManagement: (bassManagement) => setPreference({ bassManagement }, true),
     setVocalProtection: (vocalProtection) => setPreference({ vocalProtection }, true),
-    setBeatMatching: (beatMatching) => setPreference({ beatMatching }),
-    setTransitionDuration: (transitionDuration) => setPreference({ transitionDuration }, true),
+    setBeatMatching: (beatMatching) => setPreference({ beatMatching }, true),
+    setTransitionDuration: (d) =>
+      setPreference(d === 'auto' ? { autoDuration: true } : { autoDuration: false, transitionDuration: d }, true),
     setMixingStyle: (mixingStyle) => setPreference({ mixingStyle }, true),
     setCrossfadeCurve: (crossfadeCurve) => {
       audioEngine.crossfader.setCurve(crossfadeCurve);

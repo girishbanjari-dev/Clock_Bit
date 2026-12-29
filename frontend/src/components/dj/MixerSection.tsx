@@ -9,13 +9,16 @@ import { selectDecks, usePlayerStore } from '../../stores/usePlayerStore';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { PLAYER_MODES } from '../player/modes';
 
-const DURATIONS = ['5', '8', '12', '16'].map((value) => ({ value, label: `${value}s` }));
+const DURATIONS = ['auto', '5', '8', '12', '16'].map((value) => ({
+  value,
+  label: value === 'auto' ? 'Auto' : `${value}s`,
+}));
 
 export function MixerSection() {
   const crossfadePosition = usePlayerStore((s) => s.crossfadePosition);
   const isCrossfading = usePlayerStore((s) => s.isCrossfading);
   const mode = usePlayerStore((s) => s.mode);
-  const transitionDuration = usePlayerStore((s) => s.transitionDuration);
+  const blendLength = usePlayerStore((s) => (s.autoDuration ? 'auto' : String(s.transitionDuration)));
   const plannedDuration = usePlayerStore((s) => s.transitionPlan?.duration ?? s.transitionDuration);
   const bassManagement = usePlayerStore((s) => s.bassManagement);
   const vocalProtection = usePlayerStore((s) => s.vocalProtection);
@@ -64,8 +67,8 @@ export function MixerSection() {
         <SegmentedControl
           label="Blend length"
           options={DURATIONS}
-          value={String(transitionDuration)}
-          onChange={(value) => setTransitionDuration(Number(value))}
+          value={blendLength}
+          onChange={(value) => setTransitionDuration(value === 'auto' ? 'auto' : Number(value))}
           className="w-full"
         />
       </div>
@@ -87,9 +90,6 @@ export function MixerSection() {
           </button>
         ))}
       </div>
-      {mode === 'smart-mix' && beatMatching && (
-        <p className="mt-2 text-xs text-zinc-500">Smart Mix keeps original tempos, so beat match is paused.</p>
-      )}
 
       <div className="mt-7">
         <div className="flex items-center justify-between text-xs font-medium tabular-nums">

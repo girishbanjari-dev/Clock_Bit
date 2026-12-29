@@ -2,13 +2,12 @@
  * AutoMix AI — Dual-Deck Audio Engine
  *
  * Coordinates Deck A and Deck B with 3-band EQs, Equal-Power Crossfader,
- * sample-accurate scheduler, and master output routing.
+ * beat synchronizer, and master output routing.
  */
 
 import type { Track } from '../types';
 import { AudioDeck } from './AudioDeck';
 import { CrossfadeEngine } from './CrossfadeEngine';
-import { AudioScheduler } from './AudioScheduler';
 import { BeatSynchronizer, type TransitionRequest } from './BeatSynchronizer';
 
 export class AudioEngine {
@@ -22,7 +21,6 @@ export class AudioEngine {
   public deckA: AudioDeck;
   public deckB: AudioDeck;
   public crossfader: CrossfadeEngine;
-  public scheduler: AudioScheduler;
   public synchronizer: BeatSynchronizer;
 
   private crossfadeGainA: GainNode;
@@ -77,15 +75,9 @@ export class AudioEngine {
     this.deckA.outputNode.connect(this.crossfadeGainA);
     this.deckB.outputNode.connect(this.crossfadeGainB);
 
-    // Initialize Crossfader, Scheduler, and Beat Synchronizer
+    // Initialize Crossfader and Beat Synchronizer
     this.crossfader = new CrossfadeEngine(this.crossfadeGainA, this.crossfadeGainB, this.audioContext);
-    this.scheduler = new AudioScheduler(this.audioContext);
-    this.synchronizer = new BeatSynchronizer(
-      this.deckA,
-      this.deckB,
-      this.crossfader,
-      this.scheduler
-    );
+    this.synchronizer = new BeatSynchronizer(this.deckA, this.deckB, this.crossfader);
 
     this.setupDeckSync();
   }
@@ -196,7 +188,7 @@ export class AudioEngine {
 
   /** Skip to the end of a running mix. */
   public finishTransition(): void {
-    this.crossfader.finish();
+    this.synchronizer.finish();
     void this.resumeContext();
   }
 

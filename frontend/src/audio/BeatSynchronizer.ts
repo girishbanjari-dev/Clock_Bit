@@ -1,13 +1,14 @@
 /**
  * AutoMix AI — Beat & Phrase Synchronizer
  *
- * Runs one automated DJ transition: cues the incoming deck, plays the EQ
- * automation, and drives the crossfader.
+ * Runs one automated transition: cues the incoming deck, locks it to the beat
+ * when the songs can be matched, plays the EQ automation, and drives the
+ * crossfader.
  */
 
 import type { AudioDeck } from './AudioDeck';
+import { BeatLock, type BeatSync } from './BeatLock';
 import type { CrossfadeEngine } from './CrossfadeEngine';
-import type { AudioScheduler } from './AudioScheduler';
 import type { EQAutomationPoint } from '../types';
 
 export interface TransitionRequest {
@@ -15,32 +16,28 @@ export interface TransitionRequest {
   duration: number;
   /** Where the incoming track starts, in seconds. */
   incomingCue?: number;
-  /** Playback rate that locks the incoming track to the outgoing tempo. */
-  tempoAdjustment?: number;
   /** EQ moves, written as if Deck A were outgoing. */
   eqAutomation?: EQAutomationPoint[];
+  /** Set to line the beats up, starting when the outgoing track reaches its cue. */
+  sync?: BeatSync & { outgoingCue: number };
 }
 
-const MAX_TEMPO_STRETCH = 0.2;
-const TEMPO_SETTLE_SECONDS = 4;
+const TEMPO_SETTLE_SECONDS = 3;
+const CUE_POLL_MS = 10;
+/** The incoming song is under 3% of full volume up to here. */
+const SILENT_UNTIL = 0.09;
 
 export class BeatSynchronizer {
   private deckA: AudioDeck;
   private deckB: AudioDeck;
   private crossfader: CrossfadeEngine;
-  private scheduler: AudioScheduler;
   private abort: (() => void) | null = null;
+  private stopWaiting: (() => void) | null = null;
 
-  constructor(
-    deckA: AudioDeck,
-    deckB: AudioDeck,
-    crossfader: CrossfadeEngine,
-    scheduler: AudioScheduler
-  ) {
+  constructor(deckA: AudioDeck, deckB: AudioDeck, crossfader: CrossfadeEngine) {
     this.deckA = deckA;
     this.deckB = deckB;
     this.crossfader = crossfader;
-    this.scheduler = scheduler;
   }
 
   /**
@@ -57,54 +54,93 @@ export class BeatSynchronizer {
 
     const outgoing = activeDeck === 'A' ? this.deckA : this.deckB;
     const incoming = activeDeck === 'A' ? this.deckB : this.deckA;
+    const target = activeDeck === 'A' ? 1.0 : -1.0;
+    const incomingCue = Math.max(0, request.incomingCue || 0);
+    const { sync } = request;
 
     let cancelled = false;
+    let completed = false;
+    let lock: BeatLock | null = null;
     let settle: (completed: boolean) => void = () => {};
     this.abort = () => {
       cancelled = true;
+      this.stopWaiting?.();
       settle(false);
     };
 
     try {
-      const rate = request.tempoAdjustment ?? 1.0;
-      incoming.setPlaybackRate(Math.abs(rate - 1.0) < MAX_TEMPO_STRETCH ? rate : 1.0);
-      incoming.seek(Math.max(0, request.incomingCue || 0));
-
-      const applyEq = (point: EQAutomationPoint) => {
-        // The backend always describes the outgoing track as deck_a
-        outgoing.eq.apply(point.deck_a);
-        incoming.eq.apply(point.deck_b);
-      };
-      const [initial, ...later] = request.eqAutomation ?? [];
-      if (initial) applyEq(initial);
-
+      incoming.setPlaybackRate(1.0);
+      incoming.seek(incomingCue);
       const started = await incoming.play();
       if (cancelled || !started) return false;
 
-      for (const point of later) {
-        this.scheduler.scheduleIn(point.time_offset, () => applyEq(point));
+      let duration = request.duration;
+      if (sync) {
+        lock = new BeatLock(outgoing, incoming, sync, sync.outgoingCue, incomingCue);
+        const onCue = await this.waitForCue(outgoing, sync.outgoingCue);
+        if (cancelled) return false;
+        // Skipped while waiting for the bar to come round
+        if (!onCue) duration = 0.5;
       }
 
-      const completed = await new Promise<boolean>((resolve) => {
+      const scale = duration / request.duration;
+      const automation = (request.eqAutomation ?? []).map((point) => ({
+        ...point,
+        time_offset: point.time_offset * scale,
+      }));
+      // The backend always describes the outgoing track as deck_a
+      outgoing.eq.automate(automation.map((p) => ({ time: p.time_offset, bands: p.deck_a })));
+      incoming.eq.automate(automation.map((p) => ({ time: p.time_offset, bands: p.deck_b })));
+
+      completed = await new Promise<boolean>((resolve) => {
         settle = resolve;
         this.crossfader.animateTo(
-          activeDeck === 'A' ? 1.0 : -1.0,
-          request.duration,
-          onProgress,
+          target,
+          duration,
+          (pos, progress) => {
+            if (lock) {
+              lock.progress = progress;
+              lock.silent = progress < SILENT_UNTIL;
+            }
+            onProgress?.(pos);
+          },
           () => resolve(true)
         );
       });
       if (!completed) return false;
 
       outgoing.pause();
-      void incoming.rampPlaybackRate(1.0, TEMPO_SETTLE_SECONDS);
       return true;
     } finally {
       this.abort = null;
-      this.scheduler.clearAll();
+      lock?.stop();
+      outgoing.setPlaybackRate(1.0);
+      // The glide has normally brought it home already, unless it was cut short
+      if (completed) void incoming.rampPlaybackRate(1.0, TEMPO_SETTLE_SECONDS);
       outgoing.eq.reset();
       incoming.eq.reset();
     }
+  }
+
+  /** @returns true at the cue, or false if told to stop waiting. */
+  private waitForCue(deck: AudioDeck, cue: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const done = (reached: boolean) => {
+        clearInterval(timer);
+        this.stopWaiting = null;
+        resolve(reached);
+      };
+      const timer = window.setInterval(() => {
+        if (deck.currentTime >= cue) done(true);
+      }, CUE_POLL_MS);
+      this.stopWaiting = () => done(false);
+    });
+  }
+
+  /** Jump to the end of the running transition. */
+  public finish(): void {
+    if (this.stopWaiting) this.stopWaiting();
+    else this.crossfader.finish();
   }
 
   public cancel(): void {

@@ -7,8 +7,8 @@ import type { PlayerMode } from '../types';
 
 const MODES: { id: PlayerMode; title: string; desc: string }[] = [
   { id: 'normal', title: 'Normal', desc: 'Songs play one after another, with no blending.' },
-  { id: 'smart-mix', title: 'Smart Mix', desc: 'Each song blends into the next, at its original tempo.' },
-  { id: 'ai-dj', title: 'AI DJ', desc: 'Like Smart Mix, and picks more songs when the queue runs out.' },
+  { id: 'smart-mix', title: 'AutoMix', desc: 'Matches tempo and beat, so each song flows into the next like a DJ set.' },
+  { id: 'ai-dj', title: 'AI DJ', desc: 'Like AutoMix, and picks more songs when the queue runs out.' },
 ];
 
 const STYLES = [
@@ -77,6 +77,7 @@ export function SettingsPage() {
   const mode = usePlayerStore((s) => s.mode);
   const mixingStyle = usePlayerStore((s) => s.mixingStyle);
   const crossfadeCurve = usePlayerStore((s) => s.crossfadeCurve);
+  const autoDuration = usePlayerStore((s) => s.autoDuration);
   const transitionDuration = usePlayerStore((s) => s.transitionDuration);
   const bassManagement = usePlayerStore((s) => s.bassManagement);
   const vocalProtection = usePlayerStore((s) => s.vocalProtection);
@@ -119,24 +120,32 @@ export function SettingsPage() {
 
       <Section title="Transitions">
         <div className="space-y-6">
-          <div>
-            <div className="mb-1 flex justify-between text-sm">
-              <span className="font-medium">Blend length</span>
-              <span className="text-zinc-400 tabular-nums">{transitionDuration} seconds</span>
+          <Toggle
+            title="Automatic blend length"
+            desc="Long blends for songs that fit well together, short ones for those that don't."
+            checked={autoDuration}
+            onChange={(on) => player.setTransitionDuration(on ? 'auto' : transitionDuration)}
+          />
+          {!autoDuration && (
+            <div>
+              <div className="mb-1 flex justify-between text-sm">
+                <span className="font-medium">Blend length</span>
+                <span className="text-zinc-400 tabular-nums">{transitionDuration} seconds</span>
+              </div>
+              <Slider
+                label="Blend length in seconds"
+                min={5}
+                max={30}
+                step={1}
+                value={transitionDuration}
+                onChange={player.setTransitionDuration}
+                className="w-full"
+              />
+              <p className="mt-1 text-sm text-zinc-500">
+                Adjusted slightly to land on a beat, and never more than a quarter of the song.
+              </p>
             </div>
-            <Slider
-              label="Blend length in seconds"
-              min={5}
-              max={30}
-              step={1}
-              value={transitionDuration}
-              onChange={player.setTransitionDuration}
-              className="w-full"
-            />
-            <p className="mt-1 text-sm text-zinc-500">
-              Adjusted slightly to land on a beat, and never more than a quarter of the song.
-            </p>
-          </div>
+          )}
           <div className="flex flex-wrap gap-x-10 gap-y-5">
             <div>
               <p className="mb-2 text-sm font-medium">Style</p>
@@ -176,7 +185,7 @@ export function SettingsPage() {
           />
           <Toggle
             title="Beat matching"
-            desc="Adjusts the next song's tempo to fit during a blend. Not used in Smart Mix."
+            desc="Glides from one song's tempo to the next, with their beats lined up."
             checked={beatMatching}
             onChange={player.setBeatMatching}
           />

@@ -146,6 +146,7 @@ def delete_track_caches(track_id: int) -> None:
     """
     for directory in (settings.waveform_path_resolved, settings.analysis_path_resolved):
         (directory / f"{track_id}.json").unlink(missing_ok=True)
+    (settings.analysis_path_resolved / f"{track_id}.mix.json").unlink(missing_ok=True)
 
 
 def extract_audio_metadata(file_path: Path, original_filename: str) -> dict:

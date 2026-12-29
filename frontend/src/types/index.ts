@@ -145,6 +145,11 @@ export interface TransitionPlan {
   outgoing_start_cue: number;
   incoming_start_cue: number;
   tempo_adjustment: number;
+  /** Whether both songs are locked to one beat, using the tempos below. */
+  beat_matched: boolean;
+  beats?: number | null;
+  outgoing_bpm?: number | null;
+  incoming_bpm?: number | null;
   camelot_outgoing: string;
   camelot_incoming: string;
   eq_automation: EQAutomationPoint[];
@@ -156,6 +161,7 @@ export interface TransitionPlanRequest {
   to_track_id: number;
   style?: MixingStyle;
   target_duration?: number;
+  beat_matching?: boolean;
   bass_management?: boolean;
   vocal_protection?: boolean;
 }

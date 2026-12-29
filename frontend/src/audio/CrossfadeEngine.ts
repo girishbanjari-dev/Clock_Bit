@@ -17,7 +17,7 @@ export type CrossfadeCurve = 'equal-power' | 'linear';
 interface ActiveFade {
   timer: number;
   target: number;
-  onProgress?: (pos: number) => void;
+  onProgress?: (pos: number, progress: number) => void;
   onComplete?: () => void;
 }
 
@@ -85,7 +85,7 @@ export class CrossfadeEngine {
   public animateTo(
     targetPosition: number,
     durationSeconds: number,
-    onProgress?: (pos: number) => void,
+    onProgress?: (pos: number, progress: number) => void,
     onComplete?: () => void
   ): void {
     this.cancelAnimation();
@@ -114,7 +114,7 @@ export class CrossfadeEngine {
         return;
       }
       this._position = positionAt(progress);
-      onProgress?.(this._position);
+      onProgress?.(this._position, progress);
     }, PROGRESS_INTERVAL_MS);
 
     this.fade = { timer, target, onProgress, onComplete };
@@ -125,7 +125,7 @@ export class CrossfadeEngine {
     const fade = this.fade;
     if (!fade) return;
     this.setPosition(fade.target);
-    fade.onProgress?.(fade.target);
+    fade.onProgress?.(fade.target, 1);
     fade.onComplete?.();
   }
 

@@ -50,28 +50,42 @@ export class EQProcessor {
     return this.highFilter;
   }
 
+  /** Ramp through a series of settings, timed in seconds from now. */
+  public automate(points: { time: number; bands: { low: number; mid: number; high: number } }[]): void {
+    if (points.length === 0) return;
+    const now = this.context.currentTime;
+    for (const [band, filter] of [
+      ['low', this.lowFilter],
+      ['mid', this.midFilter],
+      ['high', this.highFilter],
+    ] as const) {
+      filter.gain.cancelScheduledValues(0);
+      filter.gain.setValueAtTime(points[0].bands[band], now);
+      for (const point of points) filter.gain.linearRampToValueAtTime(point.bands[band], now + point.time);
+    }
+  }
+
+  private setGain(filter: BiquadFilterNode, gainDb: number): void {
+    filter.gain.cancelScheduledValues(0);
+    filter.gain.setTargetAtTime(gainDb, this.context.currentTime, 0.02);
+  }
+
   public setLow(gainDb: number): void {
     const clamped = Math.max(-40, Math.min(12, gainDb));
     this._lowGain = clamped;
-    this.lowFilter.gain.setTargetAtTime(clamped, this.context.currentTime, 0.02);
+    this.setGain(this.lowFilter, clamped);
   }
 
   public setMid(gainDb: number): void {
     const clamped = Math.max(-40, Math.min(12, gainDb));
     this._midGain = clamped;
-    this.midFilter.gain.setTargetAtTime(clamped, this.context.currentTime, 0.02);
+    this.setGain(this.midFilter, clamped);
   }
 
   public setHigh(gainDb: number): void {
     const clamped = Math.max(-40, Math.min(12, gainDb));
     this._highGain = clamped;
-    this.highFilter.gain.setTargetAtTime(clamped, this.context.currentTime, 0.02);
-  }
-
-  public apply(bands: { low: number; mid: number; high: number }): void {
-    this.setLow(bands.low);
-    this.setMid(bands.mid);
-    this.setHigh(bands.high);
+    this.setGain(this.highFilter, clamped);
   }
 
   public killBass(): void {

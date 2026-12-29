@@ -68,6 +68,7 @@ def get_transition_plan(
             to_track_id=payload.to_track_id,
             style=payload.style,
             target_duration=payload.target_duration,
+            beat_matching=payload.beat_matching,
             bass_management=payload.bass_management,
             vocal_protection=payload.vocal_protection,
         )
@@ -117,6 +118,7 @@ def get_track_recommendations(
                 from_track_id=track_id,
                 to_track_id=cand.id,
                 style="balanced",
+                precise=False,
             )
             results.append(
                 CompatibilityItemResponse(

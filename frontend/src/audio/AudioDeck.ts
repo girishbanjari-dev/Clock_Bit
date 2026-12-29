@@ -160,6 +160,10 @@ export class AudioDeck {
 
   public pause(): void {
     this.audio.pause();
+    // Loading another track straight away would drop the element's own event
+    if (!this._isPlaying) return;
+    this._isPlaying = false;
+    this.onPlayStateChange?.(false);
   }
 
   public seek(timeSeconds: number): void {

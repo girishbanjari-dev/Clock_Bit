@@ -16,6 +16,7 @@ class TransitionPlanRequest(BaseModel):
     target_duration: float | None = Field(
         default=None, ge=4.0, le=45.0, description="Optional custom duration in seconds"
     )
+    beat_matching: bool = Field(default=True, description="Line up beats and glide between tempos")
     bass_management: bool = Field(default=True, description="Enable automatic bass-swap EQ curves")
     vocal_protection: bool = Field(default=True, description="Enable vocal clash protection")
 
@@ -48,6 +49,10 @@ class TransitionPlanResponse(BaseModel):
     outgoing_start_cue: float
     incoming_start_cue: float
     tempo_adjustment: float
+    beat_matched: bool = False
+    beats: int | None = None
+    outgoing_bpm: float | None = None
+    incoming_bpm: float | None = None
     camelot_outgoing: str
     camelot_incoming: str
     eq_automation: list[dict[str, Any]]

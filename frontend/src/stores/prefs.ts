@@ -6,6 +6,8 @@ import type { MixingStyle, PlayerMode, ShuffleSettings } from '../types';
 export interface Preferences {
   volume: number;
   mode: PlayerMode;
+  /** Let AutoMix choose the blend length for each pair of songs. */
+  autoDuration: boolean;
   transitionDuration: number;
   bassManagement: boolean;
   vocalProtection: boolean;
@@ -20,6 +22,7 @@ const SHUFFLE_KEY = 'automix_shuffle_settings';
 const DEFAULT_PREFERENCES: Preferences = {
   volume: 0.75,
   mode: 'smart-mix',
+  autoDuration: true,
   transitionDuration: 8,
   bassManagement: true,
   vocalProtection: true,
