@@ -22,6 +22,9 @@ from app.mixing.transition_scorer import calculate_transition_score
 
 logger = logging.getLogger(__name__)
 
+# Mid-range cut applied to whichever song should not be sung over the other
+VOCAL_DUCK_DB = -9.0
+
 
 def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
     """Ensure track has an active analysis, running the pipeline if necessary."""
@@ -251,6 +254,12 @@ def plan_transition(
             "deck_a": {"low": -24.0, "mid": -24.0, "high": -24.0},
             "deck_b": {"low": 0.0, "mid": 0.0, "high": 0.0},
         })
+
+    # Vocal guard: when both songs have vocals, keep one singer back at a time
+    if vocal_protection and vocal_res["vocal_clash_risk"] != "LOW":
+        opening, midpoint = eq_automation[0], eq_automation[1]
+        opening["deck_b"]["mid"] = min(opening["deck_b"]["mid"], VOCAL_DUCK_DB)
+        midpoint["deck_a"]["mid"] = min(midpoint["deck_a"]["mid"], VOCAL_DUCK_DB)
 
     # 9. Recommendations / DJ Tips
     recommendations = [

@@ -1,40 +1,114 @@
+import { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { errorMessage } from '../../services/api';
+import { useLibraryStore } from '../../stores/useLibraryStore';
+import { usePlayerStore } from '../../stores/usePlayerStore';
+import { useUIStore } from '../../stores/useUIStore';
 import type { Track } from '../../types';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { AddToPlaylistModal } from './AddToPlaylistModal';
 import { TrackRow } from './TrackRow';
 
-interface TrackListProps {
-  tracks: Track[];
+type SortKey = 'title' | 'bpm' | 'energy' | 'duration';
+type Sort = { key: SortKey; descending: boolean } | null;
+
+/** Missing values always sort last, whichever way the column runs. */
+function sortTracks(tracks: Track[], sort: Sort): Track[] {
+  if (!sort) return tracks;
+  const { key, descending } = sort;
+  const direction = descending ? -1 : 1;
+  return [...tracks].sort((a, b) => {
+    const x = a[key] || null;
+    const y = b[key] || null;
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return (typeof x === 'string' ? x.localeCompare(String(y)) : x - Number(y)) * direction;
+  });
 }
 
-export function TrackList({ tracks }: TrackListProps) {
-  if (tracks.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
-        <p className="text-sm">No tracks in your library yet.</p>
-        <p className="text-xs mt-1">Import some music to get started.</p>
-      </div>
-    );
-  }
+const COLUMNS: { key: SortKey; label: string; className: string }[] = [
+  { key: 'title', label: 'Title', className: 'px-2' },
+  { key: 'bpm', label: 'Tempo and key', className: 'px-3 hidden sm:table-cell w-44' },
+  { key: 'energy', label: 'Energy', className: 'px-3 hidden lg:table-cell w-36' },
+  { key: 'duration', label: 'Length', className: 'px-3 hidden sm:table-cell w-24' },
+];
+
+/** Tracks as a sortable table, newest first until a column is chosen. */
+export function TrackList({ tracks }: { tracks: Track[] }) {
+  const [sort, setSort] = useState<Sort>(null);
+  const [addingTrack, setAddingTrack] = useState<Track | null>(null);
+  const [deletingTrack, setDeletingTrack] = useState<Track | null>(null);
+  const deleteTrack = useLibraryStore((s) => s.deleteTrack);
+  const addNotification = useUIStore((s) => s.addNotification);
+
+  const sorted = useMemo(() => sortTracks(tracks, sort), [tracks, sort]);
+
+  // First click sorts, second reverses, third returns to newest first
+  const handleSort = (key: SortKey) =>
+    setSort((s) => (s?.key !== key ? { key, descending: false } : s.descending ? null : { key, descending: true }));
+
+  const handleDelete = async (track: Track) => {
+    try {
+      await usePlayerStore.getState().forgetTrack(track.id);
+      await deleteTrack(track.id);
+      addNotification({ type: 'success', message: `Deleted "${track.title}".` });
+    } catch (err) {
+      addNotification({ type: 'error', message: errorMessage(err) });
+    }
+  };
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left">
+    <>
+      <table className="w-full table-fixed text-left">
         <thead>
-          <tr className="text-[11px] uppercase tracking-wider text-zinc-500 border-b border-white/5">
-            <th className="py-2 px-4 w-12" />
-            <th className="py-2 px-4">Title</th>
-            <th className="py-2 px-4">BPM / Key</th>
-            <th className="py-2 px-4">Energy</th>
-            <th className="py-2 px-4">Duration</th>
-            <th className="py-2 px-4">Format</th>
-            <th className="py-2 px-4 w-24 text-right">Actions</th>
+          <tr className="text-xs text-zinc-500 border-b border-white/[0.06]">
+            {COLUMNS.map(({ key, label, className }) => (
+              <th
+                key={key}
+                scope="col"
+                className={`py-2.5 font-medium ${className}`}
+                aria-sort={sort?.key === key ? (sort.descending ? 'descending' : 'ascending') : undefined}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSort(key)}
+                  className={`inline-flex items-center gap-1 hover:text-white ${sort?.key === key ? 'text-white' : ''}`}
+                >
+                  {label}
+                  {sort?.key === key && (sort.descending ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}
+                </button>
+              </th>
+            ))}
+            <th scope="col" className="w-28 sm:w-32">
+              <span className="sr-only">Actions</span>
+            </th>
           </tr>
         </thead>
         <tbody>
-          {tracks.map((t, i) => (
-            <TrackRow key={t.id} track={t} allTracks={tracks} index={i} />
+          {sorted.map((t) => (
+            <TrackRow
+              key={t.id}
+              track={t}
+              allTracks={sorted}
+              onAddToPlaylist={setAddingTrack}
+              onDelete={setDeletingTrack}
+            />
           ))}
         </tbody>
       </table>
-    </div>
+
+      {addingTrack && <AddToPlaylistModal track={addingTrack} onClose={() => setAddingTrack(null)} />}
+      {deletingTrack && (
+        <ConfirmDialog
+          open
+          title="Delete this song?"
+          confirmLabel="Delete song"
+          onConfirm={() => handleDelete(deletingTrack)}
+          onClose={() => setDeletingTrack(null)}
+        >
+          "{deletingTrack.title}" and its audio file will be removed from your library and playlists. This can't be
+          undone.
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

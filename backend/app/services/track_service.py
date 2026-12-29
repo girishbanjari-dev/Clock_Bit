@@ -139,6 +139,15 @@ def delete_track_file(file_path: str) -> bool:
     return False
 
 
+def delete_track_caches(track_id: int) -> None:
+    """Remove cached waveform and analysis files for a deleted track.
+
+    SQLite reuses freed IDs, so a stale cache would be served for a later import.
+    """
+    for directory in (settings.waveform_path_resolved, settings.analysis_path_resolved):
+        (directory / f"{track_id}.json").unlink(missing_ok=True)
+
+
 def extract_audio_metadata(file_path: Path, original_filename: str) -> dict:
     """Extract audio metadata (title, artist, album, duration) from an audio file.
 

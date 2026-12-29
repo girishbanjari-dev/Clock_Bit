@@ -22,6 +22,16 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+/** A sentence the user can act on, from the API's own explanation when there is one. */
+export function errorMessage(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    const detail: unknown = err.response?.data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (!err.response || err.response.status >= 502) return 'The AutoMix server is not responding.';
+  }
+  return 'Something went wrong. Please try again.';
+}
+
 function normalizeTrack(raw: Track): Track {
   return {
     ...raw,
@@ -36,7 +46,7 @@ function normalizeTrack(raw: Track): Track {
     bpm: raw.bpm ?? null,
     musicalKey: raw.musicalKey || raw.musical_key || null,
     energy: raw.energy ?? null,
-    analysisStatus: raw.analysisStatus || raw.analysis_status || 'pending',
+    analysisStatus: raw.analysisStatus || raw.analysis_status || null,
   };
 }
 
@@ -58,11 +68,18 @@ export async function importTrack(file: File): Promise<Track> {
   return normalizeTrack(data.track);
 }
 
-export async function getTracks(search?: string): Promise<Track[]> {
-  const { data } = await api.get<TrackListResponse>('/tracks', {
-    params: search ? { search } : undefined,
-  });
-  return (data.tracks || []).map(normalizeTrack);
+const TRACK_PAGE_SIZE = 200;
+
+/** Every track in the library, fetched page by page. */
+export async function getTracks(): Promise<Track[]> {
+  const tracks: Track[] = [];
+  for (;;) {
+    const { data } = await api.get<TrackListResponse>('/tracks', {
+      params: { skip: tracks.length, limit: TRACK_PAGE_SIZE },
+    });
+    tracks.push(...data.tracks.map(normalizeTrack));
+    if (data.tracks.length === 0 || tracks.length >= data.total) return tracks;
+  }
 }
 
 export async function getTrack(id: number): Promise<Track> {
@@ -82,13 +99,19 @@ export async function createPlaylist(payload: CreatePlaylistPayload): Promise<Pl
 }
 
 export async function getPlaylists(): Promise<Playlist[]> {
-  const { data } = await api.get<PlaylistListResponse>('/playlists');
+  const { data } = await api.get<PlaylistListResponse>('/playlists', { params: { limit: 200 } });
   return data.playlists || [];
 }
 
 export async function getPlaylist(id: number): Promise<Playlist> {
-  const { data } = await api.get<Playlist>(`/playlists/${id}`);
-  return data;
+  const { data } = await api.get<Omit<Playlist, 'tracks'> & { tracks: { track: Track }[] }>(
+    `/playlists/${id}`
+  );
+  return {
+    ...data,
+    track_count: data.tracks.length,
+    tracks: data.tracks.map((entry) => normalizeTrack(entry.track)),
+  };
 }
 
 export async function addTrackToPlaylist(playlistId: number, trackId: number): Promise<void> {
@@ -179,7 +202,8 @@ export async function getSmartShuffleOrder(
 export async function getTrackLyrics(trackId: number, forceRefresh = false): Promise<LyricsResponse> {
   const { data } = await api.get<LyricsResponse>(`/lyrics/track/${trackId}`, {
     params: { force_refresh: forceRefresh },
-    timeout: 7000,
+    // The server may try LRCLIB twice, at 3.5s each
+    timeout: 12000,
   });
   return data;
 }

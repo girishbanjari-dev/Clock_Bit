@@ -1,0 +1,37 @@
+/** Seconds as m:ss. */
+export function formatTime(seconds?: number | null): string {
+  if (!seconds || seconds <= 0 || !isFinite(seconds)) return '0:00';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+/** A song length, or a dash when it is unknown. */
+export const formatDuration = (seconds?: number | null): string =>
+  seconds && seconds > 0 ? formatTime(seconds) : '—';
+
+/** A long total, e.g. "6h 12m". */
+export function formatTotal(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
+export const plural = (count: number, noun: string): string =>
+  `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/** The API sends UTC without a zone, which browsers would read as local time. */
+export function parseApiDate(iso: string): Date {
+  return new Date(/(Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : `${iso}Z`);
+}
+
+/** Camelot code from a display key such as "8B (C Maj)". */
+export const camelot = (key?: string | null): string | null => key?.trim().split(/[\s/(]/)[0] || null;
+
+/** Badge colours for a 0-100 compatibility score. */
+export function scoreTone(score: number): string {
+  if (score >= 85) return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+  if (score >= 70) return 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30';
+  if (score >= 55) return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+  return 'bg-white/5 text-zinc-400 border-white/10';
+}

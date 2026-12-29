@@ -5,11 +5,11 @@
  * sample-accurate scheduler, and master output routing.
  */
 
-import type { Track, TransitionPlan } from '../types';
+import type { Track } from '../types';
 import { AudioDeck } from './AudioDeck';
 import { CrossfadeEngine } from './CrossfadeEngine';
 import { AudioScheduler } from './AudioScheduler';
-import { BeatSynchronizer } from './BeatSynchronizer';
+import { BeatSynchronizer, type TransitionRequest } from './BeatSynchronizer';
 
 export class AudioEngine {
   private static instance: AudioEngine | null = null;
@@ -30,12 +30,12 @@ export class AudioEngine {
 
   public activeDeckId: 'A' | 'B' = 'A';
   private _masterVolume = 0.75;
-  private isTransitioning = false;
 
   // Global callbacks
   private onTimeUpdateCallback: ((time: number, duration: number, deckId: 'A' | 'B') => void) | null = null;
   private onPlayStateChangeCallback: ((isPlaying: boolean, deckId: 'A' | 'B') => void) | null = null;
   private onEndedCallback: ((deckId: 'A' | 'B') => void) | null = null;
+  private onErrorCallback: ((deckId: 'A' | 'B') => void) | null = null;
   private onCrossfadeChangeCallback: ((pos: number) => void) | null = null;
 
   private constructor() {
@@ -98,39 +98,20 @@ export class AudioEngine {
   }
 
   private setupDeckSync(): void {
-    // Deck A listeners
-    this.deckA.onTimeUpdate = (time, duration) => {
-      if (this.onTimeUpdateCallback) {
-        this.onTimeUpdateCallback(time, duration, 'A');
-      }
-    };
-    this.deckA.onPlayStateChange = (isPlaying) => {
-      if (this.onPlayStateChangeCallback) {
-        this.onPlayStateChangeCallback(isPlaying, 'A');
-      }
-    };
-    this.deckA.onEnded = () => {
-      if (this.onEndedCallback) {
-        this.onEndedCallback('A');
-      }
-    };
+    for (const deck of [this.deckA, this.deckB]) {
+      deck.onTimeUpdate = (time, duration) => this.onTimeUpdateCallback?.(time, duration, deck.id);
+      deck.onPlayStateChange = (isPlaying) => this.onPlayStateChangeCallback?.(isPlaying, deck.id);
+      deck.onEnded = () => this.onEndedCallback?.(deck.id);
+      deck.onError = () => this.onErrorCallback?.(deck.id);
+    }
+  }
 
-    // Deck B listeners
-    this.deckB.onTimeUpdate = (time, duration) => {
-      if (this.onTimeUpdateCallback) {
-        this.onTimeUpdateCallback(time, duration, 'B');
-      }
-    };
-    this.deckB.onPlayStateChange = (isPlaying) => {
-      if (this.onPlayStateChangeCallback) {
-        this.onPlayStateChangeCallback(isPlaying, 'B');
-      }
-    };
-    this.deckB.onEnded = () => {
-      if (this.onEndedCallback) {
-        this.onEndedCallback('B');
-      }
-    };
+  public getDeck(id: 'A' | 'B'): AudioDeck {
+    return id === 'A' ? this.deckA : this.deckB;
+  }
+
+  public get isTransitioning(): boolean {
+    return this.synchronizer.synchronizing;
   }
 
   public get activeDeck(): AudioDeck {
@@ -150,29 +131,27 @@ export class AudioEngine {
   /**
    * Load and play track on active deck. Routes crossfader 100% to active deck.
    */
-  public async loadAndPlay(track: Track): Promise<void> {
-    await this.resumeContext();
-    const deck = this.activeDeck;
+  public async loadAndPlay(track: Track): Promise<boolean> {
+    this.cancelTransition();
+    this.incomingDeck.pause();
+    this.crossfadeTo(this.activeDeckId);
 
-    // Reset crossfader to active deck
-    const targetPos = this.activeDeckId === 'A' ? -1.0 : 1.0;
-    this.crossfader.setPosition(targetPos);
-    if (this.onCrossfadeChangeCallback) {
-      this.onCrossfadeChangeCallback(targetPos);
-    }
-
-    await deck.loadTrack(track);
-    await deck.play();
+    await this.activeDeck.loadTrack(track);
+    return this.activeDeck.play();
   }
 
-  public async play(): Promise<void> {
+  public async play(): Promise<boolean> {
     await this.resumeContext();
-    await this.activeDeck.play();
+    // Paused halfway through a mix: both songs carry on
+    if (this.isTransitioning) void this.incomingDeck.play();
+    return this.activeDeck.play();
   }
 
   public pause(): void {
     this.deckA.pause();
     this.deckB.pause();
+    // Transitions run on the audio clock, so stopping it holds the mix in place
+    if (this.isTransitioning) void this.audioContext.suspend();
   }
 
   public seek(timeSeconds: number): void {
@@ -201,82 +180,49 @@ export class AudioEngine {
   }
 
   /**
-   * Smoothly crossfade from active deck to incoming deck over durationSeconds.
+   * Mix into the incoming deck, which becomes the active deck when done.
+   *
+   * @returns true if the mix completed, false if it was cancelled or could not start.
    */
-  public async transitionToIncoming(
-    durationSeconds = 8,
-    onComplete?: () => void
-  ): Promise<void> {
-    if (this.isTransitioning) return;
-    this.isTransitioning = true;
-
-    await this.resumeContext();
-    const current = this.activeDeck;
-    const incoming = this.incomingDeck;
-    const targetPos = this.activeDeckId === 'A' ? 1.0 : -1.0;
-
-    // Start incoming deck playing
-    await incoming.play();
-
-    // Animate equal-power crossfader
-    this.crossfader.animateTo(
-      targetPos,
-      durationSeconds,
-      (pos) => {
-        if (this.onCrossfadeChangeCallback) {
-          this.onCrossfadeChangeCallback(pos);
-        }
-      },
-      () => {
-        // Transition completed: pause previous deck and swap active designation
-        current.pause();
-        current.seek(0);
-        this.activeDeckId = this.activeDeckId === 'A' ? 'B' : 'A';
-        this.deckA.setPlaybackRate(1.0);
-        this.deckB.setPlaybackRate(1.0);
-        this.isTransitioning = false;
-        if (onComplete) onComplete();
-      }
+  public async transition(request: TransitionRequest): Promise<boolean> {
+    if (this.isTransitioning) return false;
+    const incomingId = this.incomingDeck.id;
+    const completed = await this.synchronizer.executeTransition(request, this.activeDeckId, (pos) =>
+      this.onCrossfadeChangeCallback?.(pos)
     );
+    if (completed) this.activeDeckId = incomingId;
+    return completed;
   }
 
-  /**
-   * Execute an automated transition guided by an intelligent TransitionPlan.
-   *
-   * @param plan Transition plan with cues and EQ automation
-   * @param enableTempoPitchSync Optional turntable tempo pitch stretching (false by default for Apple Music parity)
-   * @param onComplete Callback invoked when the transition completes
-   */
-  public async executeSmartTransition(
-    plan: TransitionPlan,
-    enableTempoPitchSync: boolean | (() => void) = false,
-    onComplete?: () => void
-  ): Promise<void> {
-    if (this.isTransitioning) return;
-    this.isTransitioning = true;
+  /** Skip to the end of a running mix. */
+  public finishTransition(): void {
+    this.crossfader.finish();
+    void this.resumeContext();
+  }
 
-    const cb = typeof enableTempoPitchSync === 'function' ? enableTempoPitchSync : onComplete;
-    const pitchSync = typeof enableTempoPitchSync === 'boolean' ? enableTempoPitchSync : false;
+  /** Abandon a running mix and return to the active deck. */
+  public cancelTransition(): void {
+    if (!this.isTransitioning) return;
+    this.synchronizer.cancel();
+    this.incomingDeck.pause();
+    this.crossfadeTo(this.activeDeckId);
+  }
 
-    await this.resumeContext();
+  /** Make the other deck active after a mix performed by hand. */
+  public handOver(): void {
+    this.activeDeck.pause();
+    this.activeDeckId = this.incomingDeck.id;
+  }
 
-    try {
-      await this.synchronizer.executeTransition(plan, this.activeDeckId, pitchSync, () => {
-        this.activeDeckId = this.activeDeckId === 'A' ? 'B' : 'A';
-        this.isTransitioning = false;
-        if (cb) cb();
-      });
-    } catch (err) {
-      this.isTransitioning = false;
-      throw err;
-    }
+  private crossfadeTo(deckId: 'A' | 'B'): void {
+    this.crossfader.setPosition(deckId === 'A' ? -1.0 : 1.0);
+    this.onCrossfadeChangeCallback?.(this.crossfader.position);
   }
 
   public setCrossfadePosition(pos: number): void {
+    if (this.isTransitioning) return;
     this.crossfader.setPosition(pos);
-    if (this.onCrossfadeChangeCallback) {
-      this.onCrossfadeChangeCallback(pos);
-    }
+    this.onCrossfadeChangeCallback?.(this.crossfader.position);
   }
 
   // Listener Setters
@@ -290,6 +236,10 @@ export class AudioEngine {
 
   public setOnEnded(cb: (deckId: 'A' | 'B') => void): void {
     this.onEndedCallback = cb;
+  }
+
+  public setOnError(cb: (deckId: 'A' | 'B') => void): void {
+    this.onErrorCallback = cb;
   }
 
   public setOnCrossfadeChange(cb: (pos: number) => void): void {

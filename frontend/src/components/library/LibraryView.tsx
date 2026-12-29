@@ -1,90 +1,110 @@
-import { useEffect, useState, useMemo } from 'react';
-import { Library, Filter, Shuffle, Sparkles } from 'lucide-react';
-import { useLibraryStore } from '../../stores/useLibraryStore';
+import { useEffect, useMemo, useState } from 'react';
+import { Library, SearchX, Shuffle, WifiOff } from 'lucide-react';
+import { searchTracks, useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
-import { TrackList } from './TrackList';
+import { formatTotal, plural } from '../../utils/format';
+import { Button } from '../common/Button';
+import { EmptyState } from '../common/EmptyState';
+import { LoadingSpinner } from '../common/LoadingSpinner';
+import { SegmentedControl } from '../common/SegmentedControl';
 import { ImportButton } from './ImportButton';
+import { TrackList } from './TrackList';
 
-const FORMAT_FILTERS = ['ALL', 'MP3', 'WAV', 'FLAC'] as const;
-type FormatFilter = typeof FORMAT_FILTERS[number];
+const FORMATS = [
+  { value: 'all', label: 'All' },
+  { value: 'mp3', label: 'MP3' },
+  { value: 'wav', label: 'WAV' },
+  { value: 'flac', label: 'FLAC' },
+] as const;
+
+const ANALYSIS_POLL_MS = 4000;
 
 export function LibraryView() {
-  const { tracks, loading, fetchTracks } = useLibraryStore();
-  const { play, setMode, isSmartShuffle, toggleSmartShuffle } = usePlayerStore();
-  const [selectedFormat, setSelectedFormat] = useState<FormatFilter>('ALL');
+  const { tracks, loading, error, searchQuery, setSearchQuery, fetchTracks } = useLibraryStore();
+  const [format, setFormat] = useState<(typeof FORMATS)[number]['value']>('all');
 
   useEffect(() => {
     void fetchTracks();
   }, [fetchTracks]);
 
-  const filteredTracks = useMemo(() => {
-    if (selectedFormat === 'ALL') return tracks;
-    return tracks.filter((t) => t.format.toUpperCase() === selectedFormat);
-  }, [tracks, selectedFormat]);
+  // Results of background analysis show up on their own
+  const analyzing = tracks.some((t) => t.analysisStatus === 'pending' || t.analysisStatus === 'processing');
+  useEffect(() => {
+    if (!analyzing) return;
+    const timer = setInterval(() => void fetchTracks(), ANALYSIS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [analyzing, fetchTracks]);
 
-  const handleSmartShufflePlay = async () => {
-    if (filteredTracks.length === 0) return;
-    setMode('smart-mix');
-    if (!isSmartShuffle) {
-      await toggleSmartShuffle();
-    }
-    await play(filteredTracks[0], filteredTracks);
+  const visible = useMemo(
+    () => searchTracks(tracks, searchQuery).filter((t) => format === 'all' || t.format.toLowerCase() === format),
+    [tracks, searchQuery, format]
+  );
+
+  const handleSmartShuffle = async () => {
+    const { setShuffleMode, play } = usePlayerStore.getState();
+    await setShuffleMode('smart');
+    await play(visible[Math.floor(Math.random() * visible.length)], visible);
   };
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-3">
-          <Library size={24} className="text-indigo-400" />
-          <h1 className="text-2xl font-bold">Library</h1>
-          <span className="text-sm text-zinc-500 ml-2">
-            {filteredTracks.length} {filteredTracks.length === 1 ? 'track' : 'tracks'}
-          </span>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            {plural(visible.length, 'song')}
+            {visible.length > 0 && ` · ${formatTotal(visible.reduce((sum, t) => sum + (t.duration || 0), 0))}`}
+          </p>
         </div>
-        <div className="flex items-center gap-3">
-          {/* Format Filter Chips */}
-          <div className="flex items-center gap-1 bg-white/5 p-1 rounded-xl border border-white/5">
-            <Filter size={13} className="text-zinc-500 ml-1.5 mr-0.5" />
-            {FORMAT_FILTERS.map((fmt) => (
-              <button
-                key={fmt}
-                onClick={() => setSelectedFormat(fmt)}
-                className={`px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer ${
-                  selectedFormat === fmt
-                    ? 'gradient-accent text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                {fmt}
-              </button>
-            ))}
-          </div>
-
-          {filteredTracks.length > 1 && (
-            <button
-              onClick={() => void handleSmartShufflePlay()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold gradient-accent text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition-opacity cursor-pointer"
-              title="AutoMix entire library with beat-matched & harmonic Camelot sequencing"
-            >
-              <Shuffle size={14} />
-              <span>Smart Shuffle Play</span>
-              <Sparkles size={12} className="text-indigo-200 animate-pulse" />
-            </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl label="Format" options={FORMATS} value={format} onChange={setFormat} />
+          {visible.length > 1 && (
+            <Button variant="secondary" onClick={() => void handleSmartShuffle()}>
+              <Shuffle size={16} />
+              Smart Shuffle
+            </Button>
           )}
-
           <ImportButton />
         </div>
       </div>
 
-      <div className="glass rounded-2xl overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="animate-spin rounded-full border-2 border-white/10 border-t-indigo-500 w-6 h-6" />
-          </div>
-        ) : (
-          <TrackList tracks={filteredTracks} />
-        )}
-      </div>
+      {visible.length > 0 ? (
+        <TrackList tracks={visible} />
+      ) : loading ? (
+        <div className="py-20">
+          <LoadingSpinner />
+        </div>
+      ) : error ? (
+        <EmptyState
+          icon={WifiOff}
+          title="Your library could not be loaded"
+          action={<Button onClick={() => void fetchTracks()}>Try again</Button>}
+        >
+          {error}
+        </EmptyState>
+      ) : tracks.length === 0 ? (
+        <EmptyState icon={Library} title="Your library is empty">
+          Import MP3, WAV or FLAC files to start mixing.
+        </EmptyState>
+      ) : (
+        <EmptyState
+          icon={SearchX}
+          title="No songs match"
+          action={
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSearchQuery('');
+                setFormat('all');
+              }}
+            >
+              Show all songs
+            </Button>
+          }
+        >
+          Try a different search or format.
+        </EmptyState>
+      )}
     </div>
   );
 }

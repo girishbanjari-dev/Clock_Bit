@@ -162,7 +162,7 @@ async def get_analysis(
 
 
 @router.get("/{track_id}/waveform", response_model=WaveformResponse)
-async def get_waveform(
+def get_waveform(
     track_id: int,
     db: Session = Depends(get_db),
 ) -> WaveformResponse:

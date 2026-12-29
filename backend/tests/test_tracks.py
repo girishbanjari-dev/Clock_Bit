@@ -21,6 +21,7 @@ def test_import_and_list_tracks():
     assert "track" in data
     track = data["track"]
     assert track["format"] == "mp3"
+    assert track["analysis_status"] == "pending"
     track_id = track["id"]
 
     # List

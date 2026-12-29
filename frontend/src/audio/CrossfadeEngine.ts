@@ -1,14 +1,32 @@
 /**
  * AutoMix AI — Equal-Power Crossfade Engine
  *
- * Implements equal-power trigonometric curves to preserve constant perceived loudness:
+ * Equal-power trigonometric curves preserve constant perceived loudness:
  *   Gain_A = cos(π * t / 2)
  *   Gain_B = sin(π * t / 2)
  *
  * Position range: -1.0 (Full Deck A) to +1.0 (Full Deck B), with 0.0 at center.
+ *
+ * Automated fades are scheduled on the Web Audio clock rather than drawn with
+ * requestAnimationFrame, which browsers stop in background tabs: the fade has to
+ * finish while the listener is looking at something else.
  */
 
 export type CrossfadeCurve = 'equal-power' | 'linear';
+
+interface ActiveFade {
+  timer: number;
+  target: number;
+  onProgress?: (pos: number) => void;
+  onComplete?: () => void;
+}
+
+const CURVE_POINTS = 128;
+const PROGRESS_INTERVAL_MS = 50;
+
+function easeInOut(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
 
 export class CrossfadeEngine {
   private gainNodeA: GainNode;
@@ -16,13 +34,9 @@ export class CrossfadeEngine {
   private context: AudioContext;
   private _position = -1.0; // Starts 100% on Deck A
   private _curve: CrossfadeCurve = 'equal-power';
-  private animationFrameId: number | null = null;
+  private fade: ActiveFade | null = null;
 
-  constructor(
-    gainNodeA: GainNode,
-    gainNodeB: GainNode,
-    context: AudioContext
-  ) {
+  constructor(gainNodeA: GainNode, gainNodeB: GainNode, context: AudioContext) {
     this.gainNodeA = gainNodeA;
     this.gainNodeB = gainNodeB;
     this.context = context;
@@ -33,10 +47,16 @@ export class CrossfadeEngine {
     return this._position;
   }
 
+  public setCurve(curve: CrossfadeCurve): void {
+    this._curve = curve;
+    if (!this.fade) this.applyGains();
+  }
+
   /**
-   * Set crossfade position directly (-1.0 to 1.0).
+   * Set crossfade position directly (-1.0 to 1.0), stopping any running fade.
    */
   public setPosition(pos: number): void {
+    this.cancelAnimation();
     this._position = Math.max(-1.0, Math.min(1.0, pos));
     this.applyGains();
   }
@@ -46,12 +66,9 @@ export class CrossfadeEngine {
     const t = (pos + 1.0) / 2.0;
 
     if (this._curve === 'equal-power') {
-      const gainA = Math.cos((Math.PI * t) / 2.0);
-      const gainB = Math.sin((Math.PI * t) / 2.0);
-      return { gainA, gainB };
-    } else {
-      return { gainA: 1.0 - t, gainB: t };
+      return { gainA: Math.cos((Math.PI * t) / 2.0), gainB: Math.sin((Math.PI * t) / 2.0) };
     }
+    return { gainA: 1.0 - t, gainB: t };
   }
 
   private applyGains(): void {
@@ -62,7 +79,8 @@ export class CrossfadeEngine {
   }
 
   /**
-   * Smoothly animate the crossfader from current position to target position over durationSeconds.
+   * Fade from the current position to the target over durationSeconds.
+   * Progress follows the audio clock, so suspending the context pauses the fade.
    */
   public animateTo(
     targetPosition: number,
@@ -73,41 +91,54 @@ export class CrossfadeEngine {
     this.cancelAnimation();
 
     const startPos = this._position;
-    const clampedTarget = Math.max(-1.0, Math.min(1.0, targetPosition));
-    const distance = clampedTarget - startPos;
-    const startTime = performance.now();
-    const durationMs = durationSeconds * 1000;
+    const target = Math.max(-1.0, Math.min(1.0, targetPosition));
+    const duration = Math.max(0.05, durationSeconds);
+    const startTime = this.context.currentTime;
+    const positionAt = (t: number) => startPos + (target - startPos) * easeInOut(t);
 
-    const step = (currentTime: number) => {
-      const elapsed = currentTime - startTime;
-      const progress = Math.min(1.0, elapsed / durationMs);
+    const curveA = new Float32Array(CURVE_POINTS);
+    const curveB = new Float32Array(CURVE_POINTS);
+    for (let i = 0; i < CURVE_POINTS; i++) {
+      const { gainA, gainB } = this.calculateGains(positionAt(i / (CURVE_POINTS - 1)));
+      curveA[i] = gainA;
+      curveB[i] = gainB;
+    }
+    this.clearGainAutomation();
+    this.gainNodeA.gain.setValueCurveAtTime(curveA, startTime, duration);
+    this.gainNodeB.gain.setValueCurveAtTime(curveB, startTime, duration);
 
-      // Smooth ease-in-out easing
-      const easedProgress = progress < 0.5
-        ? 2 * progress * progress
-        : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-
-      const currentPos = startPos + distance * easedProgress;
-      this.setPosition(currentPos);
-      if (onProgress) onProgress(currentPos);
-
-      if (progress < 1.0) {
-        this.animationFrameId = requestAnimationFrame(step);
-      } else {
-        this.setPosition(clampedTarget);
-        if (onProgress) onProgress(clampedTarget);
-        this.animationFrameId = null;
-        if (onComplete) onComplete();
+    const timer = window.setInterval(() => {
+      const progress = Math.min(1.0, (this.context.currentTime - startTime) / duration);
+      if (progress >= 1.0) {
+        this.finish();
+        return;
       }
-    };
+      this._position = positionAt(progress);
+      onProgress?.(this._position);
+    }, PROGRESS_INTERVAL_MS);
 
-    this.animationFrameId = requestAnimationFrame(step);
+    this.fade = { timer, target, onProgress, onComplete };
   }
 
+  /** Jump a running fade straight to its end. */
+  public finish(): void {
+    const fade = this.fade;
+    if (!fade) return;
+    this.setPosition(fade.target);
+    fade.onProgress?.(fade.target);
+    fade.onComplete?.();
+  }
+
+  /** Stop a running fade without completing it. */
   public cancelAnimation(): void {
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId);
-      this.animationFrameId = null;
-    }
+    if (!this.fade) return;
+    clearInterval(this.fade.timer);
+    this.fade = null;
+    this.clearGainAutomation();
+  }
+
+  private clearGainAutomation(): void {
+    this.gainNodeA.gain.cancelScheduledValues(0);
+    this.gainNodeB.gain.cancelScheduledValues(0);
   }
 }

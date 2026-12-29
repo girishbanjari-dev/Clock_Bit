@@ -66,10 +66,9 @@ export type AnalysisStatus = 'pending' | 'processing' | 'completed' | 'failed';
 export interface Playlist {
   id: number;
   name: string;
-  description: string;
+  description: string | null;
+  track_count: number;
   tracks: Track[];
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface CreatePlaylistPayload {
@@ -88,6 +87,8 @@ export interface PlaybackState {
 }
 
 export type PlayerMode = 'normal' | 'smart-mix' | 'ai-dj';
+
+export type MixingStyle = 'smooth' | 'balanced' | 'energetic';
 
 // ── API Types ────────────────────────────────────────────────────────────────
 
@@ -153,7 +154,7 @@ export interface TransitionPlan {
 export interface TransitionPlanRequest {
   from_track_id: number;
   to_track_id: number;
-  style?: 'smooth' | 'balanced' | 'energetic';
+  style?: MixingStyle;
   target_duration?: number;
   bass_management?: boolean;
   vocal_protection?: boolean;

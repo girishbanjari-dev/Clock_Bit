@@ -1,5 +1,6 @@
 """Track CRUD endpoints."""
 
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.database.connection import get_db
-from app.database.models import Track
+from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.api.schemas.tracks import (
     TrackDeleteResponse,
     TrackImportResponse,
@@ -18,6 +19,7 @@ from app.api.schemas.tracks import (
 )
 from app.services.track_service import (
     compute_file_hash,
+    delete_track_caches,
     delete_track_file,
     extract_audio_metadata,
     extract_title_from_filename,
@@ -25,6 +27,8 @@ from app.services.track_service import (
     validate_file_extension,
     validate_file_size,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
@@ -106,6 +110,8 @@ async def import_track(
         format=extension,
         file_size=file_size,
         file_hash=file_hash,
+        # Recorded up front so clients know a result is on its way
+        analysis=TrackAnalysis(analysis_status=AnalysisStatus.PENDING),
     )
     db.add(track)
     db.commit()
@@ -156,7 +162,7 @@ async def list_tracks(
         query = query.filter(Track.format == format.lower())
 
     total = query.count()
-    tracks = query.order_by(Track.created_at.desc()).offset(skip).limit(limit).all()
+    tracks = query.order_by(Track.created_at.desc(), Track.id.desc()).offset(skip).limit(limit).all()
 
     return TrackListResponse(
         tracks=[build_track_response(t) for t in tracks],
@@ -245,14 +251,21 @@ async def delete_track(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
-    # Delete the physical file
-    delete_track_file(track.file_path)
+    title, file_path = track.title, track.file_path
 
     # Delete the database record (cascades to analysis, playlist entries, transitions)
     db.delete(track)
     db.commit()
 
+    # Then the files. Windows refuses to delete a file that is still being streamed;
+    # that leaves an orphaned file, not a broken library entry.
+    try:
+        delete_track_file(file_path)
+        delete_track_caches(track_id)
+    except OSError as exc:
+        logger.warning("Could not remove files for deleted track %d: %s", track_id, exc)
+
     return TrackDeleteResponse(
-        message=f"Track '{track.title}' deleted successfully.",
+        message=f"Track '{title}' deleted successfully.",
         track_id=track_id,
     )

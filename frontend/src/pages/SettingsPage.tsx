@@ -1,306 +1,200 @@
-/**
- * AutoMix AI — Mixing Settings & Preferences Page
- *
- * Configures intelligent DJ mixing parameters:
- * - Transition duration slider (5s – 30s)
- * - Default mixing aesthetic (Smooth, Balanced, Energetic)
- * - AI Mixing feature toggles (Bass Swap, Vocal Guard, Beat Sync)
- * - Playback Mode defaults (Normal, Smart Mix, AI DJ)
- * - System audio and storage diagnostics
- */
-
-import { useState } from 'react';
-import {
-  Settings as SettingsIcon,
-  Sliders,
-  Flame,
-  Shield,
-  Activity,
-  Disc3,
-  HardDrive,
-  CheckCircle2,
-} from 'lucide-react';
+import { useId } from 'react';
+import type React from 'react';
+import { SegmentedControl } from '../components/common/SegmentedControl';
+import { Slider } from '../components/common/Slider';
 import { usePlayerStore } from '../stores/usePlayerStore';
-import { useUIStore } from '../stores/useUIStore';
+import type { PlayerMode } from '../types';
+
+const MODES: { id: PlayerMode; title: string; desc: string }[] = [
+  { id: 'normal', title: 'Normal', desc: 'Songs play one after another, with no blending.' },
+  { id: 'smart-mix', title: 'Smart Mix', desc: 'Each song blends into the next, at its original tempo.' },
+  { id: 'ai-dj', title: 'AI DJ', desc: 'Like Smart Mix, and picks more songs when the queue runs out.' },
+];
+
+const STYLES = [
+  { value: 'smooth', label: 'Smooth' },
+  { value: 'balanced', label: 'Balanced' },
+  { value: 'energetic', label: 'Energetic' },
+] as const;
+
+const CURVES = [
+  { value: 'equal-power', label: 'Even loudness' },
+  { value: 'linear', label: 'Linear' },
+] as const;
+
+const SHORTCUTS = [
+  ['Space', 'Play or pause'],
+  ['← →', 'Skip 5 seconds'],
+  ['Shift + ← →', 'Previous or next song'],
+  ['M', 'Mute'],
+];
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="glass rounded-2xl p-5 sm:p-6">
+      <h2 className="mb-5 font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+interface ToggleProps {
+  title: string;
+  desc: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function Toggle({ title, desc, checked, onChange }: ToggleProps) {
+  const id = useId();
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <label htmlFor={id} className="cursor-pointer">
+        <span className="block text-sm font-medium">{title}</span>
+        <span className="block text-sm text-zinc-500">{desc}</span>
+      </label>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative w-11 h-6 shrink-0 rounded-full transition-colors ${
+          checked ? 'bg-indigo-500' : 'bg-white/15'
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+            checked ? 'translate-x-5' : ''
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
 
 export function SettingsPage() {
-  const {
-    mode,
-    setMode,
-    bassManagement,
-    setBassManagement,
-    vocalProtection,
-    setVocalProtection,
-    beatMatching,
-    setBeatMatching,
-    transitionDuration,
-    setTransitionDuration,
-  } = usePlayerStore();
-
-  const addNotification = useUIStore((s) => s.addNotification);
-  const [mixingStyle, setMixingStyle] = useState<'smooth' | 'balanced' | 'energetic'>('balanced');
-  const [crossfadeCurve, setCrossfadeCurve] = useState<'equal-power' | 'linear'>('equal-power');
-
-  const handleSaveNotification = () => {
-    addNotification({
-      message: 'DJ mixing preferences saved successfully',
-      type: 'success',
-    });
-  };
+  const mode = usePlayerStore((s) => s.mode);
+  const mixingStyle = usePlayerStore((s) => s.mixingStyle);
+  const crossfadeCurve = usePlayerStore((s) => s.crossfadeCurve);
+  const transitionDuration = usePlayerStore((s) => s.transitionDuration);
+  const bassManagement = usePlayerStore((s) => s.bassManagement);
+  const vocalProtection = usePlayerStore((s) => s.vocalProtection);
+  const beatMatching = usePlayerStore((s) => s.beatMatching);
+  const player = usePlayerStore.getState();
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl gradient-accent flex items-center justify-center shadow-lg shadow-indigo-500/20">
-          <SettingsIcon size={22} className="text-white" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold gradient-text">Settings &amp; Mixing Preferences</h1>
-          <p className="text-zinc-500 text-xs">
-            Tune AI mixing algorithms, transition windows, equalizer strategies, and playback modes.
-          </p>
-        </div>
+    <div className="max-w-3xl space-y-5">
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <p className="mt-1 text-sm text-zinc-500">Changes are saved as you make them.</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Card 1: Playback & Mixing Mode */}
-        <div className="glass rounded-2xl p-6 border border-white/5 space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-white/5">
-            <Disc3 size={18} className="text-indigo-400" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">Playback Mode</h3>
-          </div>
-
-          <div className="space-y-3">
-            {[
-              {
-                id: 'normal' as const,
-                title: 'Normal Playback',
-                desc: 'Standard music playback with manual queue management.',
-              },
-              {
-                id: 'smart-mix' as const,
-                title: 'Smart Mix',
-                desc: 'Automatically preloads upcoming queue songs and executes beat-matched transitions.',
-              },
-              {
-                id: 'ai-dj' as const,
-                title: 'AI DJ Continuous',
-                desc: 'Continuously selects the highest harmonic & BPM compatible song from library.',
-              },
-            ].map((item) => (
-              <div
-                key={item.id}
-                onClick={() => setMode(item.id)}
-                className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 ${
-                  mode === item.id
-                    ? 'bg-indigo-500/15 border-indigo-500/40 shadow-sm'
-                    : 'bg-white/[0.02] border-white/5 hover:bg-white/[0.05]'
+      <Section title="Playback">
+        <div role="radiogroup" aria-label="Playback mode" className="space-y-2">
+          {MODES.map(({ id, title, desc }) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={mode === id}
+              onClick={() => player.setMode(id)}
+              className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left transition-colors ${
+                mode === id ? 'bg-indigo-500/10 border-indigo-400/50' : 'border-white/[0.08] hover:bg-white/[0.04]'
+              }`}
+            >
+              <span
+                className={`mt-0.5 w-4 h-4 shrink-0 rounded-full border-2 ${
+                  mode === id ? 'border-indigo-400 bg-indigo-400 shadow-[inset_0_0_0_2px_#15151f]' : 'border-zinc-600'
                 }`}
-              >
-                <div
-                  className={`w-4 h-4 rounded-full mt-0.5 border flex items-center justify-center shrink-0 ${
-                    mode === item.id ? 'border-indigo-400 bg-indigo-500' : 'border-zinc-600'
-                  }`}
-                >
-                  {mode === item.id && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                </div>
-                <div>
-                  <h4 className="text-sm font-semibold text-white">{item.title}</h4>
-                  <p className="text-xs text-zinc-400 mt-0.5">{item.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
+              />
+              <span>
+                <span className="block text-sm font-medium">{title}</span>
+                <span className="block text-sm text-zinc-500">{desc}</span>
+              </span>
+            </button>
+          ))}
         </div>
+      </Section>
 
-        {/* Card 2: AI Transition Parameters */}
-        <div className="glass rounded-2xl p-6 border border-white/5 space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-white/5">
-            <Sliders size={18} className="text-cyan-400" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">Transition Controls</h3>
-          </div>
-
-          {/* Duration Slider */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-300 font-medium">Default Transition Duration</span>
-              <span className="font-mono font-bold text-indigo-400">{transitionDuration} seconds</span>
+      <Section title="Transitions">
+        <div className="space-y-6">
+          <div>
+            <div className="mb-1 flex justify-between text-sm">
+              <span className="font-medium">Blend length</span>
+              <span className="text-zinc-400 tabular-nums">{transitionDuration} seconds</span>
             </div>
-            <input
-              type="range"
+            <Slider
+              label="Blend length in seconds"
               min={5}
               max={30}
               step={1}
               value={transitionDuration}
-              onChange={(e) => setTransitionDuration(Number(e.target.value))}
-              className="w-full accent-indigo-500 cursor-pointer"
+              onChange={player.setTransitionDuration}
+              className="w-full"
             />
-            <div className="flex justify-between text-[10px] text-zinc-500">
-              <span>5s (Punchy Cut)</span>
-              <span>16s (Club Blend)</span>
-              <span>30s (Extended Journey)</span>
-            </div>
+            <p className="mt-1 text-sm text-zinc-500">
+              Adjusted slightly to land on a beat, and never more than a quarter of the song.
+            </p>
           </div>
-
-          {/* Mixing Aesthetic Style */}
-          <div className="space-y-2 pt-2">
-            <label className="text-xs text-zinc-300 font-medium block">Default Mixing Aesthetic</label>
-            <div className="grid grid-cols-3 gap-2">
-              {(['smooth', 'balanced', 'energetic'] as const).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setMixingStyle(s)}
-                  className={`py-2 px-3 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer border ${
-                    mixingStyle === s
-                      ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
-                      : 'bg-white/5 border-white/5 text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Crossfade Curve */}
-          <div className="space-y-2 pt-2">
-            <label className="text-xs text-zinc-300 font-medium block">Crossfade Curve Model</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => setCrossfadeCurve('equal-power')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
-                  crossfadeCurve === 'equal-power'
-                    ? 'bg-cyan-600/30 border-cyan-500 text-cyan-300'
-                    : 'bg-white/5 border-white/5 text-zinc-400'
-                }`}
-              >
-                Equal-Power (sin/cos)
-              </button>
-              <button
-                onClick={() => setCrossfadeCurve('linear')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
-                  crossfadeCurve === 'linear'
-                    ? 'bg-cyan-600/30 border-cyan-500 text-cyan-300'
-                    : 'bg-white/5 border-white/5 text-zinc-400'
-                }`}
-              >
-                Linear Crossfade
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Advanced AI Mixing Features */}
-        <div className="glass rounded-2xl p-6 border border-white/5 space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-white/5">
-            <Flame size={18} className="text-amber-400" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">Phase 6 AI Mixing Features</h3>
-          </div>
-
-          <div className="space-y-3">
-            {/* Bass Management */}
-            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5">
-              <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-lg ${bassManagement ? 'bg-indigo-500/20 text-indigo-400' : 'bg-white/5 text-zinc-500'}`}>
-                  <Flame size={16} />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Bass-Swap Automation</h4>
-                  <p className="text-[11px] text-zinc-400">Instantly swap low-end frequencies at phrase drop to eliminate muddy bass clash.</p>
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={bassManagement}
-                onChange={(e) => setBassManagement(e.target.checked)}
-                className="w-4 h-4 accent-indigo-500 cursor-pointer"
+          <div className="flex flex-wrap gap-x-10 gap-y-5">
+            <div>
+              <p className="mb-2 text-sm font-medium">Style</p>
+              <SegmentedControl
+                label="Transition style"
+                options={STYLES}
+                value={mixingStyle}
+                onChange={player.setMixingStyle}
               />
             </div>
-
-            {/* Vocal Protection */}
-            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5">
-              <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-lg ${vocalProtection ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/5 text-zinc-500'}`}>
-                  <Shield size={16} />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Vocal Protection Guard</h4>
-                  <p className="text-[11px] text-zinc-400">Ducks mid-range EQ and isolates instrumental sections to prevent competing lyrics.</p>
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={vocalProtection}
-                onChange={(e) => setVocalProtection(e.target.checked)}
-                className="w-4 h-4 accent-emerald-500 cursor-pointer"
-              />
-            </div>
-
-            {/* Beat Synchronization */}
-            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5">
-              <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-lg ${beatMatching ? 'bg-cyan-500/20 text-cyan-400' : 'bg-white/5 text-zinc-500'}`}>
-                  <Activity size={16} />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Automatic Beat Synchronization</h4>
-                  <p className="text-[11px] text-zinc-400">Locks incoming track tempo to outgoing BPM with sample-accurate phase alignment.</p>
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={beatMatching}
-                onChange={(e) => setBeatMatching(e.target.checked)}
-                className="w-4 h-4 accent-cyan-500 cursor-pointer"
+            <div>
+              <p className="mb-2 text-sm font-medium">Crossfade curve</p>
+              <SegmentedControl
+                label="Crossfade curve"
+                options={CURVES}
+                value={crossfadeCurve}
+                onChange={player.setCrossfadeCurve}
               />
             </div>
           </div>
         </div>
+      </Section>
 
-        {/* Card 4: Architecture & Storage Status */}
-        <div className="glass rounded-2xl p-6 border border-white/5 space-y-4">
-          <div className="flex items-center gap-2 pb-3 border-b border-white/5">
-            <HardDrive size={18} className="text-purple-400" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">System &amp; Engine Status</h3>
-          </div>
-
-          <div className="space-y-2.5 text-xs">
-            <div className="flex justify-between py-1.5 border-b border-white/5">
-              <span className="text-zinc-400">Audio Processing Pipeline</span>
-              <span className="font-semibold text-emerald-400 flex items-center gap-1">
-                <CheckCircle2 size={12} /> Librosa + Web Audio Dual Deck
-              </span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-white/5">
-              <span className="text-zinc-400">Database Engine</span>
-              <span className="font-semibold text-white">SQLite (WAL Mode + SQLAlchemy 2.0)</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-white/5">
-              <span className="text-zinc-400">Music Storage</span>
-              <span className="font-mono text-zinc-300">storage/music (SHA-256 Deduplicated)</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-white/5">
-              <span className="text-zinc-400">Waveform Cache</span>
-              <span className="font-mono text-zinc-300">storage/waveforms</span>
-            </div>
-            <div className="flex justify-between py-1.5">
-              <span className="text-zinc-400">Analysis Cache</span>
-              <span className="font-mono text-zinc-300">storage/analysis</span>
-            </div>
-          </div>
-
-          <div className="pt-2">
-            <button
-              onClick={handleSaveNotification}
-              className="w-full py-2.5 rounded-xl gradient-accent text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20 hover:opacity-90 transition-all cursor-pointer"
-            >
-              <CheckCircle2 size={14} />
-              Save Preferences
-            </button>
-          </div>
+      <Section title="Mixing">
+        <div className="space-y-5">
+          <Toggle
+            title="Bass swap"
+            desc="Only one song's bass plays at a time, so blends stay clean."
+            checked={bassManagement}
+            onChange={player.setBassManagement}
+          />
+          <Toggle
+            title="Vocal guard"
+            desc="When two singers would overlap, turns one of them down."
+            checked={vocalProtection}
+            onChange={player.setVocalProtection}
+          />
+          <Toggle
+            title="Beat matching"
+            desc="Adjusts the next song's tempo to fit during a blend. Not used in Smart Mix."
+            checked={beatMatching}
+            onChange={player.setBeatMatching}
+          />
         </div>
-      </div>
+      </Section>
+
+      <Section title="Keyboard shortcuts">
+        <dl className="grid sm:grid-cols-2 gap-x-10 gap-y-3 text-sm">
+          {SHORTCUTS.map(([keys, action]) => (
+            <div key={keys} className="flex items-center justify-between gap-4">
+              <dt className="text-zinc-400">{action}</dt>
+              <dd>
+                <kbd className="px-2 py-1 rounded-md bg-white/[0.08] text-xs text-zinc-200">{keys}</kbd>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Section>
     </div>
   );
 }

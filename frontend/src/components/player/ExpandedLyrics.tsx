@@ -6,7 +6,6 @@ import {
   Search,
   Music,
   ExternalLink,
-  Sparkles,
   Check,
   ArrowDownCircle,
   Plus,
@@ -15,20 +14,20 @@ import {
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useUIStore } from '../../stores/useUIStore';
-import { searchLyrics, saveCustomLyrics } from '../../services/api';
+import { errorMessage, saveCustomLyrics, searchLyrics } from '../../services/api';
 import { lyricsSyncEngine, type LyricsSyncState } from '../../audio/LyricsSyncEngine';
-import { formatLrcTime } from '../../audio/LRCParser';
+import { formatTime } from '../../utils/format';
+import { Drawer } from '../common/Drawer';
+import { EmptyState } from '../common/EmptyState';
+import { IconButton } from '../common/IconButton';
+import { TrackArt } from '../common/TrackArt';
 
 export function ExpandedLyrics() {
-  const {
-    currentTrack,
-    seek,
-    currentLyrics,
-    loadingLyrics,
-    lyricsTrackId,
-    lyricsError,
-    fetchCurrentTrackLyrics,
-  } = usePlayerStore();
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const currentLyrics = usePlayerStore((s) => s.currentLyrics);
+  const loadingLyrics = usePlayerStore((s) => s.loadingLyrics);
+  const lyricsError = usePlayerStore((s) => s.lyricsError);
+  const { seek, fetchCurrentTrackLyrics, setCurrentLyrics } = usePlayerStore.getState();
 
   const { lyricsOpen, setLyricsOpen, addNotification } = useUIStore();
 
@@ -40,7 +39,9 @@ export function ExpandedLyrics() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
-  const [showSearch, setShowSearch] = useState(false);
+  // The song being searched for, so the panel closes when the next one starts
+  const [searchTrackId, setSearchTrackId] = useState<number | null>(null);
+  const showSearch = currentTrack !== null && searchTrackId === currentTrack.id;
 
   // Auto-scroll pause/resume states
   const [userIsScrolling, setUserIsScrolling] = useState(false);
@@ -48,15 +49,6 @@ export function ExpandedLyrics() {
 
   const activeLineRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-
-  // Update syncEngine lines when lyrics change
-  useEffect(() => {
-    if (currentLyrics?.lines) {
-      lyricsSyncEngine.setLines(currentLyrics.lines);
-    } else {
-      lyricsSyncEngine.setLines([]);
-    }
-  }, [currentLyrics]);
 
   // Subscribe to syncEngine ticks
   useEffect(() => {
@@ -66,12 +58,7 @@ export function ExpandedLyrics() {
     return unsubscribe;
   }, []);
 
-  // Auto-fetch lyrics when drawer opens if not already attempted for this track
-  useEffect(() => {
-    if (lyricsOpen && currentTrack && lyricsTrackId !== currentTrack.id && !loadingLyrics) {
-      void fetchCurrentTrackLyrics();
-    }
-  }, [lyricsOpen, currentTrack, lyricsTrackId, loadingLyrics, fetchCurrentTrackLyrics]);
+  const close = useCallback(() => setLyricsOpen(false), [setLyricsOpen]);
 
   // Auto-scroll handler: scrolls active line to center unless user manually intervened
   const scrollToActiveLine = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -87,11 +74,10 @@ export function ExpandedLyrics() {
     if (!userIsScrolling) {
       scrollToActiveLine('smooth');
     }
-  }, [syncState.activeLineIndex, userIsScrolling, scrollToActiveLine]);
+  }, [syncState.activeLineIndex, userIsScrolling, lyricsOpen, scrollToActiveLine]);
 
-  // Detect manual user scrolling
-  const handleScroll = () => {
-    // If scrolling while auto-scroll was active, mark user scrolling
+  // Wheel and touch only: auto-scrolling fires scroll events of its own
+  const handleUserScroll = () => {
     setUserIsScrolling(true);
     if (scrollTimeoutRef.current) {
       window.clearTimeout(scrollTimeoutRef.current);
@@ -137,21 +123,31 @@ export function ExpandedLyrics() {
   const handleSelectSearchResult = async (result: any) => {
     if (!currentTrack) return;
     try {
-      await saveCustomLyrics({
+      const saved = await saveCustomLyrics({
         track_id: currentTrack.id,
         plain_lyrics: result.plainLyrics,
         synced_lyrics: result.syncedLyrics,
         instrumental: result.instrumental,
       });
-      await fetchCurrentTrackLyrics(true);
-      setShowSearch(false);
+      setCurrentLyrics(saved);
+      setSearchTrackId(null);
       addNotification({
         type: 'success',
-        message: `Linked lyrics from "${result.trackName}" to current track.`,
+        message: `Using lyrics from "${result.trackName}".`,
       });
     } catch (err) {
-      console.error('Failed to save selected lyrics:', err);
+      addNotification({ type: 'error', message: errorMessage(err) });
     }
+  };
+
+  const toggleSearch = () => {
+    if (showSearch || !currentTrack) {
+      setSearchTrackId(null);
+      return;
+    }
+    setSearchQuery(`${currentTrack.title} ${currentTrack.artist || ''}`.trim());
+    setSearchResults([]);
+    setSearchTrackId(currentTrack.id);
   };
 
   if (!lyricsOpen) return null;
@@ -162,79 +158,39 @@ export function ExpandedLyrics() {
   const offsetMs = syncState.offsetMs;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/75 backdrop-blur-md transition-opacity"
-        onClick={() => setLyricsOpen(false)}
-      />
-
-      {/* Drawer Panel */}
-      <div className="relative w-full max-w-2xl bg-gradient-to-b from-[#131322] via-[#0f0f1b] to-[#0a0a12] border-l border-white/10 h-full flex flex-col shadow-2xl z-10 animate-in slide-in-from-right duration-200">
-        {/* Header */}
-        <div className="p-4 md:p-5 border-b border-white/10 flex items-center justify-between bg-white/[0.02]">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl gradient-accent flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 shrink-0">
-              <Mic2 size={22} />
-            </div>
+    <Drawer label="Lyrics" onClose={close} width="max-w-2xl">
+        <header className="flex items-center justify-between gap-4 px-6 pt-5 pb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <TrackArt track={currentTrack} className="w-11 h-11" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base md:text-lg font-bold text-white tracking-tight truncate">
-                  Synchronized Lyrics
-                </h2>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 flex items-center gap-1 shrink-0">
-                  <Sparkles size={10} />
-                  LRCLIB
-                </span>
-                {currentLyrics?.has_word_sync && (
-                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">
-                    Karaoke
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-zinc-400 truncate max-w-sm">
-                {currentTrack ? `${currentTrack.title} — ${currentTrack.artist || 'Unknown Artist'}` : 'No Track Playing'}
+              <h2 className="text-lg font-semibold truncate">{currentTrack?.title ?? 'Lyrics'}</h2>
+              <p className="text-xs text-zinc-400 truncate">
+                {currentTrack ? currentTrack.artist || 'Unknown Artist' : 'Play a song to see its lyrics'}
               </p>
             </div>
           </div>
-
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              onClick={() => void fetchCurrentTrackLyrics(true)}
-              className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              title="Refresh Lyrics from LRCLIB"
-            >
-              <RotateCw size={16} className={loadingLyrics ? 'animate-spin text-indigo-400' : ''} />
-            </button>
-            <button
-              onClick={() => {
-                setShowSearch(!showSearch);
-                if (!showSearch && currentTrack) {
-                  setSearchQuery(`${currentTrack.title} ${currentTrack.artist || ''}`.trim());
-                }
-              }}
-              className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                showSearch ? 'text-indigo-400 bg-indigo-500/15' : 'text-zinc-400 hover:text-white hover:bg-white/5'
-              }`}
-              title="Search LRCLIB Manually"
-            >
-              <Search size={16} />
-            </button>
-            <button
-              onClick={() => setLyricsOpen(false)}
-              className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              title="Close Lyrics"
-            >
+            {currentTrack && (
+              <>
+                <IconButton label="Reload lyrics" onClick={() => void fetchCurrentTrackLyrics(true)}>
+                  <RotateCw size={16} className={loadingLyrics ? 'animate-spin' : ''} />
+                </IconButton>
+                <IconButton label="Search for other lyrics" active={showSearch} onClick={toggleSearch}>
+                  <Search size={16} />
+                </IconButton>
+              </>
+            )}
+            <IconButton label="Close lyrics" onClick={close}>
               <X size={18} />
-            </button>
+            </IconButton>
           </div>
-        </div>
+        </header>
 
         {/* Timing Offset Control Bar */}
         {lines.length > 0 && (
           <div className="px-5 py-2 bg-black/30 border-b border-white/5 flex items-center justify-between text-xs">
             <div className="flex items-center gap-2 text-zinc-400">
-              <span className="text-[11px] font-medium text-zinc-400">Timing Sync:</span>
+              <span className="text-[11px] font-medium text-zinc-400">Timing</span>
               <span
                 className={`font-mono text-[11px] px-2 py-0.5 rounded-full border ${
                   offsetMs === 0
@@ -278,7 +234,7 @@ export function ExpandedLyrics() {
 
         {/* Manual Search Modal / Section */}
         {showSearch && (
-          <div className="p-4 bg-white/[0.03] border-b border-white/10 animate-in slide-in-from-top duration-150">
+          <div className="p-4 bg-white/[0.03] border-b border-white/10">
             <form onSubmit={handleSearch} className="flex gap-2">
               <input
                 type="text"
@@ -333,17 +289,19 @@ export function ExpandedLyrics() {
         {/* Content Area */}
         <div
           ref={scrollContainerRef}
-          onScroll={handleScroll}
-          onWheel={handleScroll}
-          onTouchMove={handleScroll}
+          onWheel={handleUserScroll}
+          onTouchMove={handleUserScroll}
           className="flex-1 overflow-y-auto p-6 md:p-10 space-y-6 scroll-smooth relative select-none"
         >
-          {loadingLyrics ? (
+          {!currentTrack ? (
+            <EmptyState icon={Mic2} title="Nothing playing">
+              Play a song and its lyrics will follow along here.
+            </EmptyState>
+          ) : loadingLyrics ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-24 text-zinc-400">
               <div className="w-12 h-12 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin mb-4" />
-              <p className="text-sm font-semibold text-zinc-200">Fetching synchronized lyrics...</p>
-              <p className="text-xs text-zinc-500 mt-1">Connecting to LRCLIB open-source database</p>
-            </div>
+              <p className="text-sm font-semibold text-zinc-200">Finding lyrics…</p>
+                          </div>
           ) : currentLyrics?.instrumental ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-24 text-zinc-400">
               <div className="w-20 h-20 rounded-3xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-4 animate-pulse">
@@ -377,7 +335,7 @@ export function ExpandedLyrics() {
                     <div className="flex items-baseline justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {isActive && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 shrink-0 shadow-lg shadow-indigo-400 animate-pulse" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 shrink-0" />
                         )}
 
                         {/* Word-level karaoke display if present */}
@@ -418,7 +376,7 @@ export function ExpandedLyrics() {
                       </div>
 
                       <span className="text-[10px] font-mono text-zinc-600 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                        {formatLrcTime(line.time)}
+                        {formatTime(line.time)}
                       </span>
                     </div>
                   </div>
@@ -429,7 +387,7 @@ export function ExpandedLyrics() {
             /* Plain lyrics fallback */
             <div className="py-10">
               <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300">
-                Synchronized line timestamps are not available for this track. Showing plain lyrics.
+                These lyrics are not timed, so they will not follow the song.
               </div>
               <div className="whitespace-pre-line text-zinc-300 leading-relaxed text-base font-medium">
                 {currentLyrics.plain_lyrics}
@@ -440,12 +398,12 @@ export function ExpandedLyrics() {
             <div className="h-full flex flex-col items-center justify-center text-center py-24 text-zinc-500">
               <Mic2 size={44} className="text-zinc-600 mb-3.5" />
               <p className="text-base font-bold text-zinc-200">
-                {lyricsError ? 'Lyrics currently unavailable' : 'No synchronized lyrics found'}
+                {lyricsError ? 'Lyrics currently unavailable' : 'No lyrics found'}
               </p>
               <p className="text-xs text-zinc-500 mt-1 max-w-sm">
                 {lyricsError
-                  ? 'Could not connect to lyrics provider or server timed out. You can retry or search manually.'
-                  : 'No matching entry found in LRCLIB for this song signature.'}
+                  ? 'The lyrics service could not be reached. Check your connection and try again.'
+                  : 'LRCLIB has no entry for this version of the song. Try searching with different words.'}
               </p>
               <div className="mt-5 flex items-center gap-3">
                 <button
@@ -456,16 +414,11 @@ export function ExpandedLyrics() {
                   <span>Retry</span>
                 </button>
                 <button
-                  onClick={() => {
-                    setShowSearch(true);
-                    if (currentTrack) {
-                      setSearchQuery(`${currentTrack.title} ${currentTrack.artist || ''}`.trim());
-                    }
-                  }}
+                  onClick={toggleSearch}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold gradient-accent text-white shadow-lg shadow-indigo-500/25 cursor-pointer"
                 >
                   <Search size={13} />
-                  <span>Search LRCLIB Manually</span>
+                  <span>Search for lyrics</span>
                 </button>
               </div>
             </div>
@@ -474,31 +427,30 @@ export function ExpandedLyrics() {
 
         {/* Floating "Resume Auto-Scroll" button when user scrolled away */}
         {userIsScrolling && lines.length > 0 && activeIndex !== -1 && (
-          <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 animate-in fade-in zoom-in-95 duration-150">
+          <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20">
             <button
               onClick={resumeAutoScroll}
               className="flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-600 text-white text-xs font-semibold shadow-xl shadow-indigo-600/40 hover:bg-indigo-500 transition-all cursor-pointer"
             >
               <ArrowDownCircle size={15} />
-              <span>Resume Auto-Scroll</span>
+              <span>Follow the song</span>
             </button>
           </div>
         )}
 
         {/* Footer info & LRCLIB Attribution */}
         <div className="p-3.5 px-5 border-t border-white/5 bg-white/[0.02] flex items-center justify-between text-[11px] text-zinc-500">
-          <span>Click any lyric line to jump audio timeline</span>
+          <span>Click a line to jump to it</span>
           <a
             href="https://lrclib.net"
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 transition-colors"
           >
-            Powered by LRCLIB Open-Source API
+            Lyrics from LRCLIB
             <ExternalLink size={10} />
           </a>
         </div>
-      </div>
-    </div>
+    </Drawer>
   );
 }

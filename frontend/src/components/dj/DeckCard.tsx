@@ -1,324 +1,231 @@
 /**
  * AutoMix AI — Deck Component (Deck A / Deck B)
  *
- * Provides vinyl turntable visualization, 3-band EQ controls,
- * pitch / tempo fader, BPM synchronization, and transport controls.
+ * Platter, transport, tempo and 3-band EQ for one deck.
  */
 
-import { useState } from 'react';
-import {
-  Play,
-  Pause,
-  RotateCcw,
-  Zap,
-  Disc,
-  VolumeX,
-  Music,
-} from 'lucide-react';
-import { usePlayerStore, type DeckState } from '../../stores/usePlayerStore';
-import { useLibraryStore } from '../../stores/useLibraryStore';
+import { useMemo, useState } from 'react';
+import { Pause, Play, RotateCcw, Zap } from 'lucide-react';
+import { selectDecks, usePlayerStore } from '../../stores/usePlayerStore';
+import { searchTracks, useLibraryStore } from '../../stores/useLibraryStore';
+import { formatTime } from '../../utils/format';
+import { Button } from '../common/Button';
+import { Modal } from '../common/Modal';
+import { Slider } from '../common/Slider';
+import { TEXT_INPUT } from '../common/styles';
+import { TrackArt } from '../common/TrackArt';
+import { TrackBadges } from '../common/TrackBadges';
 
-interface DeckCardProps {
-  deckId: 'A' | 'B';
-  deckState: DeckState;
-  oppositeBpm?: number | null;
-}
+const BASS_KILL_DB = -40;
+const BANDS = [
+  { key: 'high', label: 'High' },
+  { key: 'mid', label: 'Mid' },
+  { key: 'low', label: 'Low' },
+] as const;
 
-export function DeckCard({ deckId, deckState, oppositeBpm }: DeckCardProps) {
-  const {
-    deckTogglePlay,
-    deckCue,
-    setDeckEQ,
-    killBass,
-    resetDeckEQ,
-    setDeckPlaybackRate,
-    syncDeckBpm,
-    loadTrackToDeck,
-  } = usePlayerStore();
-
+function TrackPicker({ deckId, onClose }: { deckId: 'A' | 'B'; onClose: () => void }) {
   const tracks = useLibraryStore((s) => s.tracks);
-  const [showTrackSelect, setShowTrackSelect] = useState(false);
-
-  const isDeckA = deckId === 'A';
-  const effectiveBpm = deckState.track?.bpm
-    ? Math.round(deckState.track.bpm * deckState.playbackRate)
-    : null;
-
-  const pitchPercent = Math.round((deckState.playbackRate - 1.0) * 100);
-
-  const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
-  };
+  const loadTrackToDeck = usePlayerStore((s) => s.loadTrackToDeck);
+  const [query, setQuery] = useState('');
+  const results = useMemo(() => searchTracks(tracks, query), [tracks, query]);
 
   return (
-    <div
-      className={`glass rounded-2xl p-5 border transition-all ${
-        deckState.isPlaying
-          ? isDeckA
-            ? 'border-indigo-500/40 shadow-lg shadow-indigo-500/10'
-            : 'border-cyan-500/40 shadow-lg shadow-cyan-500/10'
-          : 'border-white/5'
-      }`}
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-white/5">
-        <div className="flex items-center gap-3">
-          <span
-            className={`w-8 h-8 rounded-xl font-bold flex items-center justify-center text-sm shadow-md ${
-              isDeckA
-                ? 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-indigo-500/20'
-                : 'bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-cyan-500/20'
-            }`}
-          >
-            {deckId}
-          </span>
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold truncate max-w-[180px]">
-              {deckState.track?.title || `Deck ${deckId} (Empty)`}
-            </h3>
-            <p className="text-xs text-zinc-500 truncate max-w-[180px]">
-              {deckState.track?.artist || 'Select a track to load'}
-            </p>
-          </div>
-        </div>
-
-        {/* Load track button */}
-        <button
-          onClick={() => setShowTrackSelect((v) => !v)}
-          className="text-xs px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors cursor-pointer border border-white/10"
-        >
-          {deckState.track ? 'Eject / Load' : 'Load Track'}
-        </button>
-      </div>
-
-      {/* Track Selection Dropdown */}
-      {showTrackSelect && (
-        <div className="mt-3 p-2 bg-[#181824] border border-white/10 rounded-xl shadow-xl max-h-48 overflow-y-auto space-y-1">
-          <p className="text-[10px] uppercase font-semibold text-zinc-400 px-2 py-1">
-            Load into Deck {deckId}
-          </p>
-          {tracks.length === 0 ? (
-            <p className="text-zinc-500 text-xs px-2 py-3 text-center">
-              No tracks in library
-            </p>
-          ) : (
-            tracks.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => {
-                  void loadTrackToDeck(deckId, t);
-                  setShowTrackSelect(false);
-                }}
-                className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white/10 text-left text-xs text-zinc-300 hover:text-white transition-colors cursor-pointer"
-              >
-                <span className="truncate flex items-center gap-2">
-                  <Music size={12} className="text-zinc-500 shrink-0" />
-                  {t.title}
-                </span>
-                {t.bpm && (
-                  <span className="text-[10px] font-mono text-indigo-400 shrink-0">
-                    {Math.round(t.bpm)} BPM
-                  </span>
-                )}
-              </button>
-            ))
-          )}
-        </div>
-      )}
-
-      {/* Center Platter & Visualizer */}
-      <div className="my-5 flex flex-col items-center justify-center">
-        {/* Animated Vinyl Platter */}
-        <div className="relative w-36 h-36 rounded-full bg-gradient-to-br from-[#181824] to-[#0d0d14] border-4 border-[#252538] flex items-center justify-center shadow-inner group">
-          {/* Vinyl grooves */}
-          <div className="absolute inset-2 rounded-full border border-white/5 pointer-events-none" />
-          <div className="absolute inset-5 rounded-full border border-white/5 pointer-events-none" />
-          <div className="absolute inset-8 rounded-full border border-white/5 pointer-events-none" />
-
-          {/* Center label */}
-          <div
-            className={`w-14 h-14 rounded-full flex items-center justify-center shadow-lg transition-transform ${
-              deckState.isPlaying ? 'animate-spin' : ''
-            }`}
-            style={{ animationDuration: '2.5s' }}
-          >
-            <Disc
-              size={36}
-              className={isDeckA ? 'text-indigo-400' : 'text-cyan-400'}
-            />
-          </div>
-        </div>
-
-        {/* Timers & BPM */}
-        <div className="mt-3 flex items-center justify-between w-full px-2 text-xs font-mono">
-          <span className="text-zinc-400">
-            {formatTime(deckState.currentTime)} / {formatTime(deckState.duration)}
-          </span>
-
-          {effectiveBpm ? (
-            <div className="flex items-center gap-1.5">
-              <span className={`px-2 py-0.5 rounded font-bold ${
-                isDeckA ? 'bg-indigo-500/20 text-indigo-300' : 'bg-cyan-500/20 text-cyan-300'
-              }`}>
-                {effectiveBpm} BPM
+    <Modal open onClose={onClose} title={`Load Deck ${deckId}`}>
+      <input
+        autoFocus
+        aria-label="Search songs"
+        placeholder="Search songs"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        className={TEXT_INPUT}
+      />
+      <ul className="mt-3 -mx-2 h-80 overflow-y-auto">
+        {results.map((t) => (
+          <li key={t.id}>
+            <button
+              type="button"
+              onClick={() => {
+                void loadTrackToDeck(deckId, t);
+                onClose();
+              }}
+              className="w-full flex items-center gap-3 px-2 py-2 rounded-lg text-left hover:bg-white/[0.07]"
+            >
+              <TrackArt track={t} className="w-9 h-9" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm truncate">{t.title}</span>
+                <span className="block text-xs text-zinc-500 truncate">{t.artist}</span>
               </span>
-              {deckState.track?.musicalKey && (
-                <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[10px]">
-                  {deckState.track.musicalKey}
-                </span>
-              )}
-            </div>
-          ) : (
-            <span className="text-zinc-600">— BPM</span>
-          )}
+              <TrackBadges bpm={t.bpm} musicalKey={t.musicalKey} />
+            </button>
+          </li>
+        ))}
+        {results.length === 0 && <li className="py-10 text-center text-sm text-zinc-500">No songs found</li>}
+      </ul>
+    </Modal>
+  );
+}
+
+export function DeckCard({ deckId }: { deckId: 'A' | 'B' }) {
+  const deck = usePlayerStore((s) => (deckId === 'A' ? s.deckA : s.deckB));
+  const otherTrack = usePlayerStore((s) => (deckId === 'A' ? s.deckB : s.deckA).track);
+  const otherRate = usePlayerStore((s) => (deckId === 'A' ? s.deckB : s.deckA).playbackRate);
+  const isLive = usePlayerStore((s) => selectDecks(s).outgoing.id === deckId);
+  const { deckTogglePlay, deckCue, setDeckEQ, resetDeckEQ, setDeckPlaybackRate, syncDeckBpm } =
+    usePlayerStore.getState();
+  const [picking, setPicking] = useState(false);
+
+  const { track, playbackRate, eq } = deck;
+  const accent = deckId === 'A' ? '#818cf8' : '#22d3ee';
+  const tempoPercent = (playbackRate - 1) * 100;
+  const otherBpm = otherTrack?.bpm ? otherTrack.bpm * otherRate : null;
+  const bassKilled = eq.low <= BASS_KILL_DB;
+  const progress = deck.duration > 0 ? deck.currentTime / deck.duration : 0;
+
+  return (
+    <section aria-label={`Deck ${deckId}`} className="glass rounded-2xl p-5">
+      <header className="flex items-center gap-3">
+        <span
+          className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center font-semibold text-[#0a0a0f]"
+          style={{ background: accent }}
+        >
+          {deckId}
+        </span>
+        <div className="flex-1 min-w-0">
+          <h2 className="text-sm font-semibold truncate">{track?.title ?? 'Empty deck'}</h2>
+          <p className="text-xs text-zinc-500 truncate">
+            {track ? `${isLive ? 'Current' : 'Up next'} · ${track.artist || 'Unknown Artist'}` : 'Load a song to begin'}
+          </p>
+        </div>
+        <Button size="sm" variant="secondary" onClick={() => setPicking(true)}>
+          Load
+        </Button>
+      </header>
+
+      {/* Platter: the ring shows how far through the song it is */}
+      <div className="my-6 flex justify-center">
+        <div
+          className="w-40 h-40 rounded-full p-1.5"
+          style={{ background: `conic-gradient(${accent} ${progress * 360}deg, rgba(255,255,255,0.1) 0)` }}
+        >
+          <div
+            className="w-full h-full rounded-full flex items-center justify-center animate-spin border-4 border-[#12121b]"
+            style={{
+              background: 'repeating-radial-gradient(circle, #17171f 0 3px, #0d0d13 3px 6px)',
+              animationDuration: '3s',
+              animationPlayState: deck.isPlaying ? 'running' : 'paused',
+            }}
+          >
+            <TrackArt track={track} className="w-14 h-14 rounded-full!" />
+          </div>
         </div>
       </div>
 
-      {/* Transport Controls */}
-      <div className="flex items-center justify-center gap-3 py-2 border-y border-white/5">
-        <button
-          onClick={() => deckCue(deckId)}
-          className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold font-mono tracking-wider text-zinc-300 hover:text-white transition-colors cursor-pointer border border-white/10"
-        >
-          CUE
-        </button>
-
-        <button
-          onClick={() => void deckTogglePlay(deckId)}
-          className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white transition-all cursor-pointer shadow-lg ${
-            isDeckA
-              ? 'gradient-accent shadow-indigo-500/30 hover:opacity-90'
-              : 'bg-gradient-to-r from-cyan-500 to-blue-600 shadow-cyan-500/30 hover:opacity-90'
-          }`}
-        >
-          {deckState.isPlaying ? (
-            <Pause size={20} />
-          ) : (
-            <Play size={20} className="ml-0.5" />
-          )}
-        </button>
-
-        {oppositeBpm && deckState.track?.bpm && (
-          <button
-            onClick={() => syncDeckBpm(deckId, oppositeBpm)}
-            className="px-3 py-2 rounded-xl bg-white/5 hover:bg-indigo-500/20 text-xs font-bold font-mono text-zinc-300 hover:text-indigo-300 flex items-center gap-1 transition-colors cursor-pointer border border-white/10"
-            title={`Sync to ${oppositeBpm} BPM`}
-          >
-            <Zap size={13} className="text-indigo-400" />
-            SYNC
-          </button>
-        )}
+      <div className="flex items-center justify-between h-6 text-xs text-zinc-400 tabular-nums">
+        <span>
+          {formatTime(deck.currentTime)} / {formatTime(deck.duration)}
+        </span>
+        <TrackBadges bpm={track?.bpm ? track.bpm * playbackRate : null} musicalKey={track?.musicalKey} />
       </div>
 
-      {/* Pitch & Tempo Fader */}
-      <div className="mt-4 pt-2">
-        <div className="flex items-center justify-between text-xs text-zinc-400 mb-1">
-          <span className="text-[10px] uppercase font-semibold">Pitch / Tempo</span>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-zinc-300 font-semibold">
-              {pitchPercent > 0 ? `+${pitchPercent}%` : `${pitchPercent}%`}
-            </span>
-            {pitchPercent !== 0 && (
+      <div className="mt-4 grid grid-cols-3 items-center">
+        <Button variant="secondary" disabled={!track} onClick={() => deckCue(deckId)} className="justify-self-start">
+          Cue
+        </Button>
+        <button
+          type="button"
+          disabled={!track}
+          onClick={() => void deckTogglePlay(deckId)}
+          aria-label={`${deck.isPlaying ? 'Pause' : 'Play'} deck ${deckId}`}
+          className="justify-self-center w-12 h-12 rounded-full flex items-center justify-center text-[#0a0a0f] hover:brightness-110 disabled:opacity-40"
+          style={{ background: accent }}
+        >
+          {deck.isPlaying ? (
+            <Pause size={20} fill="currentColor" />
+          ) : (
+            <Play size={20} fill="currentColor" className="ml-0.5" />
+          )}
+        </button>
+        <Button
+          variant="secondary"
+          disabled={!track?.bpm || !otherBpm}
+          onClick={() => otherBpm && syncDeckBpm(deckId, otherBpm)}
+          title={otherBpm ? `Match the other deck at ${Math.round(otherBpm)} BPM` : undefined}
+          className="justify-self-end"
+        >
+          <Zap size={14} />
+          Sync
+        </Button>
+      </div>
+
+      <div className="mt-6">
+        <div className="flex items-center justify-between h-5 text-xs">
+          <span className="text-zinc-400">Tempo</span>
+          <span className="flex items-center gap-2 tabular-nums">
+            {Math.abs(tempoPercent) >= 0.05 && (
               <button
-                onClick={() => setDeckPlaybackRate(deckId, 1.0)}
-                className="text-[10px] text-zinc-500 hover:text-zinc-300"
-                title="Reset pitch"
+                type="button"
+                onClick={() => setDeckPlaybackRate(deckId, 1)}
+                className="text-zinc-500 hover:text-white"
               >
                 Reset
               </button>
             )}
-          </div>
+            {tempoPercent > 0 ? '+' : ''}
+            {tempoPercent.toFixed(1)}%
+          </span>
         </div>
-        <input
-          type="range"
-          min={0.92}
-          max={1.08}
+        {/* Spans everything Sync can set */}
+        <Slider
+          label={`Deck ${deckId} tempo`}
+          min={0.7}
+          max={1.3}
           step={0.005}
-          value={deckState.playbackRate}
-          onChange={(e) => setDeckPlaybackRate(deckId, Number(e.target.value))}
-          className="w-full h-1.5 bg-white/10 rounded-full appearance-none cursor-pointer accent-indigo-500"
+          value={playbackRate}
+          onChange={(rate) => setDeckPlaybackRate(deckId, rate)}
+          color={accent}
+          className="w-full"
         />
       </div>
 
-      {/* 3-Band Equalizer */}
-      <div className="mt-5 pt-3 border-t border-white/5">
-        <div className="flex items-center justify-between mb-3">
-          <span className="text-[10px] uppercase font-semibold text-zinc-400">
-            3-Band Equalizer
-          </span>
+      <div className="mt-5 pt-5 border-t border-white/[0.06]">
+        <div className="mb-2 flex items-center justify-between text-xs">
+          <span className="text-zinc-400">Equalizer</span>
           <button
+            type="button"
             onClick={() => resetDeckEQ(deckId)}
-            className="text-[10px] text-zinc-500 hover:text-zinc-300 flex items-center gap-1"
+            className="inline-flex items-center gap-1 text-zinc-500 hover:text-white"
           >
-            <RotateCcw size={10} /> Reset
+            <RotateCcw size={12} />
+            Reset
           </button>
         </div>
-
-        <div className="grid grid-cols-3 gap-3 text-center">
-          {/* HIGH */}
-          <div className="space-y-1">
-            <span className="text-[10px] font-semibold text-zinc-400 block">HIGH</span>
-            <input
-              type="range"
-              min={-40}
+        {BANDS.map(({ key, label }) => (
+          <div key={key} className="flex items-center gap-3 text-xs">
+            <span className="w-8 text-zinc-300">{label}</span>
+            <Slider
+              label={`Deck ${deckId} ${label.toLowerCase()}`}
+              min={BASS_KILL_DB}
               max={12}
-              value={deckState.eq.high}
-              onChange={(e) => setDeckEQ(deckId, 'high', Number(e.target.value))}
-              className="w-full h-1.5 bg-white/10 rounded-full appearance-none cursor-pointer accent-purple-400"
+              value={eq[key]}
+              onChange={(value) => setDeckEQ(deckId, key, value)}
+              color={accent}
+              className="flex-1 min-w-0"
             />
-            <span className="text-[10px] font-mono text-zinc-500 block">
-              {Math.round(deckState.eq.high)} dB
-            </span>
+            <span className="w-11 text-right text-zinc-500 tabular-nums">{Math.round(eq[key])} dB</span>
           </div>
-
-          {/* MID */}
-          <div className="space-y-1">
-            <span className="text-[10px] font-semibold text-zinc-400 block">MID</span>
-            <input
-              type="range"
-              min={-40}
-              max={12}
-              value={deckState.eq.mid}
-              onChange={(e) => setDeckEQ(deckId, 'mid', Number(e.target.value))}
-              className="w-full h-1.5 bg-white/10 rounded-full appearance-none cursor-pointer accent-indigo-400"
-            />
-            <span className="text-[10px] font-mono text-zinc-500 block">
-              {Math.round(deckState.eq.mid)} dB
-            </span>
-          </div>
-
-          {/* LOW / BASS */}
-          <div className="space-y-1">
-            <span className="text-[10px] font-semibold text-zinc-400 block">LOW</span>
-            <input
-              type="range"
-              min={-40}
-              max={12}
-              value={deckState.eq.low}
-              onChange={(e) => setDeckEQ(deckId, 'low', Number(e.target.value))}
-              className="w-full h-1.5 bg-white/10 rounded-full appearance-none cursor-pointer accent-cyan-400"
-            />
-            <span className="text-[10px] font-mono text-zinc-500 block">
-              {Math.round(deckState.eq.low)} dB
-            </span>
-          </div>
-        </div>
-
-        {/* Kill Bass Button */}
-        <button
-          onClick={() => killBass(deckId)}
-          className={`w-full mt-3 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border ${
-            deckState.eq.low <= -35
-              ? 'bg-red-500/20 text-red-400 border-red-500/30'
-              : 'bg-white/5 text-zinc-400 hover:text-white border-white/10'
-          }`}
+        ))}
+        <Button
+          size="sm"
+          variant={bassKilled ? 'danger' : 'secondary'}
+          aria-pressed={bassKilled}
+          onClick={() => setDeckEQ(deckId, 'low', bassKilled ? 0 : BASS_KILL_DB)}
+          className="mt-3 w-full"
         >
-          <VolumeX size={13} />
-          {deckState.eq.low <= -35 ? 'BASS KILLED' : 'KILL BASS'}
-        </button>
+          {bassKilled ? 'Restore bass' : 'Cut bass'}
+        </Button>
       </div>
-    </div>
+
+      {picking && <TrackPicker deckId={deckId} onClose={() => setPicking(false)} />}
+    </section>
   );
 }

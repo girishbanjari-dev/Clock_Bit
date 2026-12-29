@@ -62,8 +62,10 @@ def align_phrases(
 
         transition_duration = round(phrase_length_beats * sec_per_beat, 1)
 
-    # Bounded transition duration (typically 6 - 14 seconds)
-    transition_duration = min(transition_duration, min(14.0, max(5.0, outgoing_duration * 0.25)))
+    # Bounded transition duration: 14s when chosen automatically, up to the 30s
+    # the settings offer when requested, and never over a quarter of the track
+    longest = 30.0 if target_duration else 14.0
+    transition_duration = min(transition_duration, min(longest, max(5.0, outgoing_duration * 0.25)))
 
     # 2. Outgoing Track Cue: Anchor strictly at the song ending (never middle of lyrics)
     if outgoing_outro_start is not None and (outgoing_duration - outgoing_outro_start) <= 25.0:

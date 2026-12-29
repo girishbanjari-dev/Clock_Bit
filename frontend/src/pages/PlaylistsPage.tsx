@@ -1,24 +1,13 @@
 import { useState } from 'react';
-import { PlaylistView } from '../components/playlist/PlaylistView';
 import { PlaylistDetail } from '../components/playlist/PlaylistDetail';
-import type { Playlist } from '../types';
-import * as api from '../services/api';
+import { PlaylistView } from '../components/playlist/PlaylistView';
 
 export function PlaylistsPage() {
-  const [selected, setSelected] = useState<Playlist | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  const handleSelect = async (p: Playlist) => {
-    try {
-      const full = await api.getPlaylist(p.id);
-      setSelected(full);
-    } catch {
-      setSelected(p);
-    }
-  };
-
-  if (selected) {
-    return <PlaylistDetail playlist={selected} onBack={() => setSelected(null)} />;
-  }
-
-  return <PlaylistView onSelect={handleSelect} />;
+  return selectedId === null ? (
+    <PlaylistView onSelect={(playlist) => setSelectedId(playlist.id)} />
+  ) : (
+    <PlaylistDetail playlistId={selectedId} onBack={() => setSelectedId(null)} />
+  );
 }

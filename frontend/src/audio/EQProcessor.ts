@@ -68,6 +68,12 @@ export class EQProcessor {
     this.highFilter.gain.setTargetAtTime(clamped, this.context.currentTime, 0.02);
   }
 
+  public apply(bands: { low: number; mid: number; high: number }): void {
+    this.setLow(bands.low);
+    this.setMid(bands.mid);
+    this.setHigh(bands.high);
+  }
+
   public killBass(): void {
     this.setLow(-40);
   }

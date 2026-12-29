@@ -19,8 +19,31 @@ if TYPE_CHECKING:
     from app.database.models import Track, TrackLyric
 
 LRCLIB_BASE_URL = "https://lrclib.net/api"
-USER_AGENT = "AutoMixAI/1.0 (https://github.com/vicky/clockbit)"
+USER_AGENT = "AutoMixAI/1.0"
 REQUEST_TIMEOUT = 3.5
+# Search results whose length differs more than this are a different recording
+MAX_DURATION_DRIFT_SECONDS = 10.0
+
+
+class LyricsProviderUnavailable(Exception):
+    """LRCLIB could not be reached, so whether lyrics exist is unknown."""
+
+
+def _pick_best_result(results: list[dict[str, Any]], duration: float | None) -> dict[str, Any] | None:
+    """Choose the search result closest to this recording, preferring synced lyrics."""
+
+    def drift(result: dict[str, Any]) -> float:
+        if not duration or not result.get("duration"):
+            return 0.0
+        return abs(float(result["duration"]) - duration)
+
+    matching = [r for r in results if drift(r) <= MAX_DURATION_DRIFT_SECONDS]
+    if not matching:
+        return None
+    return min(
+        matching,
+        key=lambda r: (not r.get("hasWordSync"), not r.get("syncedLyrics"), drift(r)),
+    )
 
 
 def clean_track_title(title: str) -> str:
@@ -160,7 +183,11 @@ def fetch_lyrics_from_lrclib(
     album: str | None = None,
     duration: float | None = None,
 ) -> dict[str, Any] | None:
-    """Fetch lyrics from LRCLIB open-source API with quick fallback and robust error handling."""
+    """Fetch lyrics from LRCLIB, trying an exact signature match and then a search.
+
+    Raises:
+        LyricsProviderUnavailable: If nothing was found and the search did not complete.
+    """
     clean_title = clean_track_title(title)
     if not clean_title:
         return None
@@ -216,12 +243,8 @@ def fetch_lyrics_from_lrclib(
         )
         if search_resp.status_code == 200:
             results = search_resp.json()
-            if isinstance(results, list) and len(results) > 0:
-                # Prefer result with wordSync or syncedLyrics
-                best = next((r for r in results if r.get("hasWordSync")), None)
-                if not best:
-                    best = next((r for r in results if r.get("syncedLyrics")), results[0])
-
+            best = _pick_best_result(results, duration) if isinstance(results, list) else None
+            if best:
                 return {
                     "provider_record_id": best.get("id"),
                     "album": best.get("albumName"),
@@ -234,10 +257,12 @@ def fetch_lyrics_from_lrclib(
                     "instrumental": bool(best.get("instrumental", False)),
                     "source": "lrclib",
                 }
+            return None
     except Exception as exc:
         print(f"[LyricsService] /api/search request failed: {exc}")
+        raise LyricsProviderUnavailable(str(exc)) from exc
 
-    return None
+    raise LyricsProviderUnavailable(f"LRCLIB search returned HTTP {search_resp.status_code}")
 
 
 def search_lrclib_query(query: str) -> list[dict[str, Any]]:
@@ -259,7 +284,7 @@ def search_lrclib_query(query: str) -> list[dict[str, Any]]:
     return []
 
 
-def get_or_fetch_lyrics(track_id: int, db: Any) -> dict[str, Any]:
+def get_or_fetch_lyrics(track_id: int, db: Any, force_refresh: bool = False) -> dict[str, Any]:
     """Retrieve lyrics using priority fallback:
 
     1. Cached word-synchronized lyrics
@@ -270,6 +295,9 @@ def get_or_fetch_lyrics(track_id: int, db: Any) -> dict[str, Any]:
     6. API line-synchronized lyrics
     7. Plain lyrics
     8. Lyrics unavailable / Instrumental
+
+    With ``force_refresh`` the cache is skipped, and only replaced once the
+    provider has actually answered.
     """
     from app.database.models import Track, TrackLyric
 
@@ -295,9 +323,13 @@ def get_or_fetch_lyrics(track_id: int, db: Any) -> dict[str, Any]:
             "source": "none",
         }
 
+    # Detach it: the song may be deleted while LRCLIB is answering, and its details
+    # must stay readable after the failed save is rolled back
+    db.expunge(track)
+
     # 1. Check database cache first (includes previously cached not_found)
     cached = db.query(TrackLyric).filter(TrackLyric.track_id == track_id).first()
-    if cached:
+    if cached and not force_refresh:
         parsed_lines = []
         if cached.lyricsfile:
             parsed_lines = parse_lrclib_lyricsfile(cached.lyricsfile)
@@ -393,12 +425,27 @@ def get_or_fetch_lyrics(track_id: int, db: Any) -> dict[str, Any]:
         }
 
     # 3. Fetch from LRCLIB
-    fetched = fetch_lyrics_from_lrclib(
-        title=track.title,
-        artist=track.artist,
-        album=track.album,
-        duration=track.duration,
-    )
+    try:
+        fetched = fetch_lyrics_from_lrclib(
+            title=track.title,
+            artist=track.artist,
+            album=track.album,
+            duration=track.duration,
+        )
+    except LyricsProviderUnavailable:
+        if cached and cached.fetch_status == "success":
+            return get_or_fetch_lyrics(track_id, db)
+        # Not cached: being offline must not mark the song as having no lyrics
+        return {
+            "track_id": track.id,
+            "title": track.title,
+            "artist": track.artist,
+            "album": track.album,
+            "duration": track.duration,
+            "lines": [],
+            "fetch_status": "error",
+            "source": "none",
+        }
 
     if fetched:
         parsed_lines = []
@@ -441,6 +488,10 @@ def get_or_fetch_lyrics(track_id: int, db: Any) -> dict[str, Any]:
             "instrumental": fetched.get("instrumental", False),
             "source": "lrclib",
         }
+
+    # Keep lyrics we already have (e.g. a manual pick) if a refresh finds nothing
+    if cached and cached.fetch_status == "success":
+        return get_or_fetch_lyrics(track_id, db)
 
     # 4. Not found on LRCLIB: cache not_found so subsequent requests return instantly
     saved_rec = _save_or_update_record({

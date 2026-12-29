@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database.connection import get_db
 from app.database.models import Playlist, PlaylistTrack, Track
+from app.api.routes.tracks import build_track_response
 from app.api.schemas.playlists import (
     PlaylistAddTrack,
     PlaylistCreate,
@@ -17,6 +18,17 @@ from app.api.schemas.playlists import (
 )
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
+
+
+def _build_entry_response(entry: PlaylistTrack) -> PlaylistTrackResponse:
+    """Build a playlist entry whose track includes its analysis metrics."""
+    return PlaylistTrackResponse(
+        id=entry.id,
+        track_id=entry.track_id,
+        position=entry.position,
+        added_at=entry.added_at,
+        track=build_track_response(entry.track),
+    )
 
 
 @router.post("", response_model=PlaylistResponse, status_code=201)
@@ -64,8 +76,17 @@ async def list_playlists(
         .limit(limit)
         .all()
     )
+    counts = dict(
+        db.query(PlaylistTrack.playlist_id, func.count(PlaylistTrack.id))
+        .filter(PlaylistTrack.playlist_id.in_([p.id for p in playlists]))
+        .group_by(PlaylistTrack.playlist_id)
+        .all()
+    )
     return PlaylistListResponse(
-        playlists=[PlaylistResponse.model_validate(p) for p in playlists],
+        playlists=[
+            PlaylistResponse.model_validate(p).model_copy(update={"track_count": counts.get(p.id, 0)})
+            for p in playlists
+        ],
         total=total,
     )
 
@@ -86,13 +107,22 @@ async def get_playlist(
     """
     playlist = (
         db.query(Playlist)
-        .options(joinedload(Playlist.tracks).joinedload(PlaylistTrack.track))
+        .options(
+            joinedload(Playlist.tracks).joinedload(PlaylistTrack.track).joinedload(Track.analysis)
+        )
         .filter(Playlist.id == playlist_id)
         .first()
     )
     if not playlist:
         raise HTTPException(status_code=404, detail=f"Playlist with ID {playlist_id} not found.")
-    return PlaylistDetailResponse.model_validate(playlist)
+    return PlaylistDetailResponse(
+        id=playlist.id,
+        name=playlist.name,
+        description=playlist.description,
+        created_at=playlist.created_at,
+        updated_at=playlist.updated_at,
+        tracks=[_build_entry_response(entry) for entry in playlist.tracks],
+    )
 
 
 @router.post("/{playlist_id}/tracks", response_model=PlaylistTrackResponse, status_code=201)
@@ -121,6 +151,16 @@ async def add_track_to_playlist(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {data.track_id} not found.")
 
+    already_added = (
+        db.query(PlaylistTrack)
+        .filter(PlaylistTrack.playlist_id == playlist_id, PlaylistTrack.track_id == data.track_id)
+        .first()
+    )
+    if already_added:
+        raise HTTPException(
+            status_code=409, detail=f"'{track.title}' is already in '{playlist.name}'."
+        )
+
     # Determine position
     if data.position is not None:
         position = data.position
@@ -142,10 +182,7 @@ async def add_track_to_playlist(
     db.commit()
     db.refresh(entry)
 
-    # Eager-load track relationship for response
-    _ = entry.track
-
-    return PlaylistTrackResponse.model_validate(entry)
+    return _build_entry_response(entry)
 
 
 @router.delete("/{playlist_id}/tracks/{track_id}")

@@ -16,7 +16,7 @@ from app.services.lyrics_service import (
     parse_lrc,
 )
 
-router = APIRouter(prefix="/lyrics", tags=["lyrics"])
+router = APIRouter(prefix="/api/lyrics", tags=["lyrics"])
 
 
 @router.get("/track/{track_id}", response_model=TrackLyricsResponse)
@@ -33,16 +33,7 @@ def get_track_lyrics(
             detail=f"Track with ID {track_id} not found",
         )
 
-    if force_refresh:
-        try:
-            existing = db.query(TrackLyric).filter(TrackLyric.track_id == track_id).first()
-            if existing:
-                db.delete(existing)
-                db.commit()
-        except Exception:
-            db.rollback()
-
-    lyrics_data = get_or_fetch_lyrics(track_id, db)
+    lyrics_data = get_or_fetch_lyrics(track_id, db, force_refresh=force_refresh)
     return TrackLyricsResponse(**lyrics_data)
 
 
@@ -72,6 +63,12 @@ def save_custom_lyrics(
         existing.plain_lyrics = payload.plain_lyrics
         existing.synced_lyrics = payload.synced_lyrics
         existing.instrumental = payload.instrumental
+        # Clear anything describing the previous lyrics, or it would win over the override
+        existing.lyricsfile = None
+        existing.provider_record_id = None
+        existing.has_synced = bool(payload.synced_lyrics)
+        existing.has_word_sync = False
+        existing.fetch_status = "success"
         existing.source = "user_override"
         db.commit()
         db.refresh(existing)
@@ -82,6 +79,7 @@ def save_custom_lyrics(
             plain_lyrics=payload.plain_lyrics,
             synced_lyrics=payload.synced_lyrics,
             instrumental=payload.instrumental,
+            has_synced=bool(payload.synced_lyrics),
             source="user_override",
         )
         db.add(target)
@@ -96,5 +94,6 @@ def save_custom_lyrics(
         plain_lyrics=target.plain_lyrics,
         synced_lyrics=target.synced_lyrics,
         lines=parse_lrc(target.synced_lyrics),
+        has_synced=target.has_synced,
         source=target.source,
     )

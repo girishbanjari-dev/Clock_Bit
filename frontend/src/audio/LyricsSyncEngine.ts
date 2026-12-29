@@ -96,7 +96,6 @@ export class LyricsSyncEngine {
     try {
       localStorage.setItem('automix_lyrics_offset_ms', this.offsetMs.toString());
     } catch {}
-    this.currentState.offsetMs = this.offsetMs;
   }
 
   /**
@@ -223,7 +222,9 @@ export class LyricsSyncEngine {
     const hasChanged =
       this.currentState.activeLineIndex !== activeIdx ||
       this.currentState.activeWordIndex !== activeWordIdx ||
-      Math.abs(this.currentState.currentTime - effectiveTime) > 0.05;
+      this.currentState.activeLine !== activeLine ||
+      this.currentState.nextLine !== nextLine ||
+      this.currentState.offsetMs !== this.offsetMs;
 
     this.currentState = {
       currentTime: effectiveTime,

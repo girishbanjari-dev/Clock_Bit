@@ -6,7 +6,8 @@ interface PlaylistState {
   playlists: Playlist[];
   loading: boolean;
   fetchPlaylists: () => Promise<void>;
-  createPlaylist: (data: CreatePlaylistPayload) => Promise<void>;
+  // The actions below reject on failure, so the caller can say why
+  createPlaylist: (data: CreatePlaylistPayload) => Promise<Playlist>;
   deletePlaylist: (id: number) => Promise<void>;
   addTrack: (playlistId: number, trackId: number) => Promise<void>;
   removeTrack: (playlistId: number, trackId: number) => Promise<void>;
@@ -19,46 +20,32 @@ export const usePlaylistStore = create<PlaylistState>((set, get) => ({
   fetchPlaylists: async () => {
     set({ loading: true });
     try {
-      const playlists = await api.getPlaylists();
-      set({ playlists, loading: false });
-    } catch {
+      set({ playlists: await api.getPlaylists() });
+    } catch (err) {
+      console.error('Failed to load playlists:', err);
+    } finally {
       set({ loading: false });
     }
   },
 
-  createPlaylist: async (data: CreatePlaylistPayload) => {
-    try {
-      await api.createPlaylist(data);
-      await get().fetchPlaylists();
-    } catch {
-      /* swallow */
-    }
+  createPlaylist: async (data) => {
+    const playlist = await api.createPlaylist(data);
+    await get().fetchPlaylists();
+    return playlist;
   },
 
-  deletePlaylist: async (id: number) => {
-    try {
-      await api.deletePlaylist(id);
-      set((s) => ({ playlists: s.playlists.filter((p) => p.id !== id) }));
-    } catch {
-      /* swallow */
-    }
+  deletePlaylist: async (id) => {
+    await api.deletePlaylist(id);
+    set((s) => ({ playlists: s.playlists.filter((p) => p.id !== id) }));
   },
 
-  addTrack: async (playlistId: number, trackId: number) => {
-    try {
-      await api.addTrackToPlaylist(playlistId, trackId);
-      await get().fetchPlaylists();
-    } catch {
-      /* swallow */
-    }
+  addTrack: async (playlistId, trackId) => {
+    await api.addTrackToPlaylist(playlistId, trackId);
+    await get().fetchPlaylists();
   },
 
-  removeTrack: async (playlistId: number, trackId: number) => {
-    try {
-      await api.removeTrackFromPlaylist(playlistId, trackId);
-      await get().fetchPlaylists();
-    } catch {
-      /* swallow */
-    }
+  removeTrack: async (playlistId, trackId) => {
+    await api.removeTrackFromPlaylist(playlistId, trackId);
+    await get().fetchPlaylists();
   },
 }));

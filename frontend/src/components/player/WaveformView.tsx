@@ -1,112 +1,127 @@
 /**
- * AutoMix AI — Waveform Visualizer Component
+ * AutoMix AI — Waveform seek bar
  *
- * Renders normalized audio peaks as interactive, responsive waveform bars.
- * Supports scrubbing, click-to-seek, and dynamic progress gradient illumination.
+ * Shows the song's shape and doubles as the scrubber: click, drag, or use the
+ * arrow keys. Falls back to a flat line until the waveform has loaded.
  */
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { getWaveform } from '../../services/api';
+import { formatTime } from '../../utils/format';
 
-interface WaveformViewProps {
-  height?: number;
-  barWidth?: number;
-  barGap?: number;
-  className?: string;
+const BAR_COUNT = 90;
+const KEY_STEP_SECONDS = 5;
+
+const average = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+
+/** Reduce to BAR_COUNT bars, stretched so loud masters still show their shape. */
+function toBars(peaks: number[]): number[] {
+  if (peaks.length === 0) return [];
+  const count = Math.min(BAR_COUNT, peaks.length);
+  const step = peaks.length / count;
+  const levels = Array.from({ length: count }, (_, i) =>
+    average(peaks.slice(Math.floor(i * step), Math.ceil((i + 1) * step)))
+  );
+  const low = Math.min(...levels);
+  const range = Math.max(...levels) - low || 1;
+  return levels.map((level) => 0.2 + 0.8 * ((level - low) / range));
 }
 
-export function WaveformView({
-  height = 24,
-  className = '',
-}: WaveformViewProps) {
-  const { currentTrack, currentTime, duration, seek } = usePlayerStore();
-  const [peaks, setPeaks] = useState<number[]>([]);
+export function WaveformView() {
+  const trackId = usePlayerStore((s) => s.currentTrack?.id);
+  const currentTime = usePlayerStore((s) => s.currentTime);
+  const duration = usePlayerStore((s) => s.duration);
+  const seek = usePlayerStore((s) => s.seek);
 
-  const trackId = currentTrack?.id;
+  const [waveform, setWaveform] = useState<{ trackId: number; peaks: number[] } | null>(null);
+  // While dragging, the bar follows the pointer and the song keeps playing
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
 
   useEffect(() => {
     if (!trackId) return;
-
-    let isMounted = true;
-
+    let cancelled = false;
     getWaveform(trackId)
       .then((data) => {
-        if (isMounted) {
-          setPeaks(data.peaks || []);
-        }
+        if (!cancelled) setWaveform({ trackId, peaks: data.peaks });
       })
       .catch(() => {
-        if (isMounted) {
-          // Fallback to synthetic aesthetic peak pattern if offline
-          const fallback = Array.from({ length: 100 }, (_, i) =>
-            Math.max(0.1, Math.sin(i * 0.15) * 0.6 + Math.random() * 0.3)
-          );
-          setPeaks(fallback);
-        }
+        // The flat line stays; seeking works without a waveform
       });
-
     return () => {
-      isMounted = false;
+      cancelled = true;
     };
   }, [trackId]);
 
-  // Downsample or interpolate peaks to ~80-100 bars for compact layout
-  const displayPeaks = useMemo(() => {
-    if (!trackId || peaks.length === 0) return [];
-    const targetCount = 80;
-    if (peaks.length <= targetCount) return peaks;
+  const bars = useMemo(() => toBars(waveform?.peaks ?? []), [waveform]);
+  const hasBars = bars.length > 0 && waveform?.trackId === trackId;
+  const enabled = duration > 0;
+  const ratio = dragRatio ?? (enabled ? Math.min(1, currentTime / duration) : 0);
 
-    const step = peaks.length / targetCount;
-    const sampled: number[] = [];
-    for (let i = 0; i < targetCount; i++) {
-      const idx = Math.floor(i * step);
-      sampled.push(peaks[idx]);
-    }
-    return sampled;
-  }, [peaks, trackId]);
-
-  const progressRatio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
-  const activeBarIndex = Math.floor(progressRatio * displayPeaks.length);
-
-  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (duration <= 0) return;
+  const ratioAt = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    seek(ratio * duration);
+    return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
   };
 
-  if (!currentTrack || displayPeaks.length === 0) {
-    return null;
-  }
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    const targets: Record<string, number> = {
+      ArrowRight: currentTime + KEY_STEP_SECONDS,
+      ArrowLeft: currentTime - KEY_STEP_SECONDS,
+      Home: 0,
+    };
+    if (!enabled || !(e.key in targets)) return;
+    e.preventDefault();
+    seek(Math.max(0, Math.min(duration, targets[e.key])));
+  };
 
   return (
-    <div
-      onClick={handleClick}
-      className={`flex items-center gap-[2px] cursor-pointer group py-1 relative ${className}`}
-      style={{ height: `${height}px` }}
-      title="Click to seek"
-    >
-      {displayPeaks.map((peak, idx) => {
-        const isPlayed = idx <= activeBarIndex;
-        const barHeight = Math.max(3, Math.round(peak * (height - 4)));
-
-        return (
-            <div
-              key={idx}
-              className="flex-1 flex items-center justify-center h-full"
-            >
-              <div
-                className={`w-full rounded-full transition-all duration-75 ${
-                  isPlayed
-                    ? 'gradient-accent opacity-95 group-hover:opacity-100'
-                    : 'bg-white/15 group-hover:bg-white/25'
+    <div className="flex items-center gap-3 w-full text-[11px] text-zinc-400 tabular-nums">
+      <span className="w-9 text-right">{formatTime(ratio * duration)}</span>
+      <div
+        role="slider"
+        tabIndex={enabled ? 0 : -1}
+        aria-label="Seek"
+        aria-disabled={!enabled}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(ratio * duration)}
+        aria-valuetext={`${formatTime(ratio * duration)} of ${formatTime(duration)}`}
+        onKeyDown={handleKeyDown}
+        onPointerDown={(e) => {
+          if (!enabled) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragRatio(ratioAt(e));
+        }}
+        onPointerMove={(e) => dragRatio !== null && setDragRatio(ratioAt(e))}
+        onPointerUp={(e) => {
+          if (dragRatio === null) return;
+          seek(ratioAt(e) * duration);
+          setDragRatio(null);
+        }}
+        onPointerCancel={() => setDragRatio(null)}
+        className={`relative flex-1 min-w-0 h-7 flex items-center rounded touch-none ${
+          enabled ? 'cursor-pointer' : ''
+        }`}
+      >
+        {hasBars ? (
+          <div className="flex items-center gap-px sm:gap-[2px] w-full h-full">
+            {bars.map((peak, i) => (
+              <span
+                key={i}
+                className={`flex-1 rounded-full max-md:even:hidden ${
+                  (i + 0.5) / bars.length <= ratio ? 'bg-indigo-400' : 'bg-white/20'
                 }`}
-                style={{ height: `${barHeight}px` }}
+                style={{ height: `${peak * 100}%` }}
               />
-            </div>
-          );
-        })}
+            ))}
+          </div>
+        ) : (
+          <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
+            <div className="h-full bg-indigo-400" style={{ width: `${ratio * 100}%` }} />
+          </div>
+        )}
+      </div>
+      <span className="w-9">{formatTime(duration)}</span>
     </div>
   );
 }

@@ -47,6 +47,7 @@ class PlaylistResponse(BaseModel):
     description: str | None
     created_at: datetime
     updated_at: datetime
+    track_count: int = 0
 
     model_config = {"from_attributes": True}
 

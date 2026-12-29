@@ -2,11 +2,11 @@
 
 import logging
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session, joinedload
 
 from app.database.connection import get_db
-from app.database.models import Track, TransitionHistory
+from app.database.models import AnalysisStatus, Track, TransitionHistory
 from app.mixing.transition_planner import plan_transition
 from app.mixing.smart_shuffle import optimize_smart_shuffle
 from app.mixing.shuffle_config import SmartShuffleSettings
@@ -24,6 +24,28 @@ from app.api.schemas.transitions import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/transitions", tags=["Transitions"])
+
+
+def _shuffle_candidate(track: Track) -> dict[str, Any]:
+    """Flatten a track and its analysis into the dict the shuffle engine scores.
+
+    BPM, key and energy live on ``Track.analysis``; neutral defaults are used
+    when a track has not been analyzed yet.
+    """
+    analysis = track.analysis
+    return {
+        "id": track.id,
+        "title": track.title,
+        "artist": track.artist,
+        "album": track.album,
+        "bpm": (analysis.bpm if analysis else None) or 120.0,
+        "musical_key": (analysis.musical_key if analysis else None) or "8B",
+        "key_confidence": (analysis.key_confidence if analysis else None) or 0.85,
+        "energy": (analysis.energy if analysis else None) or 65.0,
+        "phrase_boundaries": analysis.phrase_boundaries if analysis else None,
+        "beat_positions": analysis.beat_positions if analysis else None,
+        "vocal_density": 0.20 if analysis and analysis.vocal_activity else 0.15,
+    }
 
 
 @router.post("/plan", response_model=TransitionPlanResponse)
@@ -63,7 +85,7 @@ def get_transition_plan(
 @router.get("/recommendations/{track_id}", response_model=list[CompatibilityItemResponse])
 def get_track_recommendations(
     track_id: int,
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=100),
     db: Session = Depends(get_db),
 ) -> Any:
     """Rank all library tracks by harmonic and BPM compatibility with the specified track.
@@ -77,8 +99,15 @@ def get_track_recommendations(
             detail=f"Track ID {track_id} not found.",
         )
 
-    # Fetch candidate tracks (excluding current track)
-    candidates = db.query(Track).filter(Track.id != track_id).all()
+    # Only rank tracks that are already analyzed: planning an unanalyzed track
+    # would run the full audio pipeline inside this request.
+    candidates = (
+        db.query(Track)
+        .options(joinedload(Track.analysis))
+        .filter(Track.id != track_id)
+        .filter(Track.analysis.has(analysis_status=AnalysisStatus.COMPLETED))
+        .all()
+    )
     results = []
 
     for cand in candidates:
@@ -94,9 +123,9 @@ def get_track_recommendations(
                     track_id=cand.id,
                     title=cand.title,
                     artist=cand.artist,
-                    bpm=cand.bpm or (cand.analysis.bpm if cand.analysis else 120.0),
+                    bpm=cand.analysis.bpm,
                     camelot_key=plan["camelot_incoming"],
-                    energy=cand.analysis.energy if cand.analysis else 65.0,
+                    energy=cand.analysis.energy,
                     overall_score=plan["overall_score"],
                     rating=plan["rating"],
                     tempo_adjustment=plan["tempo_adjustment"],
@@ -104,7 +133,7 @@ def get_track_recommendations(
                 )
             )
         except Exception:
-            continue
+            logger.exception("Could not score track %d against track %d", cand.id, track_id)
 
     # Sort descending by overall compatibility score
     results.sort(key=lambda x: x.overall_score, reverse=True)
@@ -154,7 +183,7 @@ def record_transition_history(
 
 @router.get("/history", response_model=list[TransitionHistoryResponse])
 def get_transition_history(
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> Any:
     """Retrieve recent transition history logs."""
@@ -199,76 +228,21 @@ def get_smart_shuffle_order(
     if not track_ids:
         return SmartShuffleResponse(ordered_tracks=[])
 
-    # Fetch track entities and analyses from database
-    tracks = db.query(Track).filter(Track.id.in_(track_ids)).all()
+    # Fetch track entities and analyses from database, preserving request order
+    tracks = (
+        db.query(Track)
+        .options(joinedload(Track.analysis))
+        .filter(Track.id.in_(track_ids))
+        .all()
+    )
     track_map = {t.id: t for t in tracks}
-
-    candidate_dicts = []
-    for tid in track_ids:
-        t = track_map.get(tid)
-        if not t:
-            continue
-        bpm = t.bpm
-        musical_key = t.musical_key
-        energy = 65.0
-        key_conf = 0.85
-        phrases = None
-        beats = None
-        vocal_density = 0.15
-        if t.analysis:
-            bpm = bpm or t.analysis.bpm
-            musical_key = musical_key or t.analysis.musical_key
-            key_conf = t.analysis.key_confidence or 0.85
-            energy = t.analysis.energy or 65.0
-            phrases = t.analysis.phrase_boundaries
-            beats = t.analysis.beat_positions
-            vocal_density = 0.20 if t.analysis.vocal_activity else 0.15
-        candidate_dicts.append({
-            "id": t.id,
-            "title": t.title,
-            "artist": t.artist,
-            "album": t.album,
-            "bpm": bpm or 120.0,
-            "musical_key": musical_key or "8B",
-            "key_confidence": key_conf,
-            "energy": energy,
-            "phrase_boundaries": phrases,
-            "beat_positions": beats,
-            "vocal_density": vocal_density,
-        })
+    candidate_dicts = [_shuffle_candidate(track_map[tid]) for tid in track_ids if tid in track_map]
 
     current_dict = None
     if payload.current_track_id:
         cur_track = db.query(Track).filter(Track.id == payload.current_track_id).first()
         if cur_track:
-            bpm = cur_track.bpm
-            musical_key = cur_track.musical_key
-            energy = 65.0
-            key_conf = 0.85
-            phrases = None
-            beats = None
-            vocal_density = 0.15
-            if cur_track.analysis:
-                bpm = bpm or cur_track.analysis.bpm
-                musical_key = musical_key or cur_track.analysis.musical_key
-                key_conf = cur_track.analysis.key_confidence or 0.85
-                energy = cur_track.analysis.energy or 65.0
-                phrases = cur_track.analysis.phrase_boundaries
-                beats = cur_track.analysis.beat_positions
-                vocal_density = 0.20 if cur_track.analysis.vocal_activity else 0.15
-            current_dict = {
-                "id": cur_track.id,
-                "title": cur_track.title,
-                "artist": cur_track.artist,
-                "album": cur_track.album,
-                "bpm": bpm or 120.0,
-                "musical_key": musical_key or "8B",
-                "key_confidence": key_conf,
-                "energy": energy,
-                "phrase_boundaries": phrases,
-                "beat_positions": beats,
-                "vocal_density": vocal_density,
-            }
+            current_dict = _shuffle_candidate(cur_track)
 
     custom_settings = SmartShuffleSettings(
         energy_preference=payload.energy_preference,  # type: ignore

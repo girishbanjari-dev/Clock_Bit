@@ -60,3 +60,14 @@ def init_db() -> None:
     import app.database.models  # noqa: F401 — ensure models are registered
 
     Base.metadata.create_all(bind=engine)
+
+
+def recover_interrupted_analyses() -> None:
+    """Mark analyses cut off by a shutdown as failed so they can be queued again."""
+    from app.database.models import AnalysisStatus, TrackAnalysis
+
+    with SessionLocal() as db:
+        db.query(TrackAnalysis).filter(
+            TrackAnalysis.analysis_status.in_([AnalysisStatus.PENDING, AnalysisStatus.PROCESSING])
+        ).update({TrackAnalysis.analysis_status: AnalysisStatus.FAILED}, synchronize_session=False)
+        db.commit()

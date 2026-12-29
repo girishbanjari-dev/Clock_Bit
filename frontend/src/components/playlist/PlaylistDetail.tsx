@@ -1,134 +1,195 @@
-import { ArrowLeft, Music, Play, Trash2 } from 'lucide-react';
-import type { Playlist, Track } from '../../types';
-import { Card } from '../common/Card';
-import { Button } from '../common/Button';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, ListMusic, Play, Trash2, WifiOff, X } from 'lucide-react';
+import { errorMessage, getPlaylist } from '../../services/api';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { usePlaylistStore } from '../../stores/usePlaylistStore';
+import { useUIStore } from '../../stores/useUIStore';
+import type { Playlist, Track } from '../../types';
+import { formatDuration, formatTotal, plural } from '../../utils/format';
+import { Button } from '../common/Button';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { EmptyState } from '../common/EmptyState';
+import { IconButton } from '../common/IconButton';
+import { LoadingSpinner } from '../common/LoadingSpinner';
+import { TrackArt } from '../common/TrackArt';
+import { TrackBadges } from '../common/TrackBadges';
 
 interface PlaylistDetailProps {
-  playlist: Playlist;
+  playlistId: number;
   onBack: () => void;
 }
 
-export function PlaylistDetail({ playlist, onBack }: PlaylistDetailProps) {
-  const { currentTrack, play, togglePlay } = usePlayerStore();
-  const { removeTrack, deletePlaylist } = usePlaylistStore();
+export function PlaylistDetail({ playlistId, onBack }: PlaylistDetailProps) {
+  const currentId = usePlayerStore((s) => s.currentTrack?.id);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const { play, togglePlay } = usePlayerStore.getState();
+  const { removeTrack, deletePlaylist } = usePlaylistStore.getState();
+  const { addNotification, setActiveView } = useUIStore.getState();
 
-  const playlistTracks: Track[] = (playlist.tracks || []).map((entry) => (entry as any).track || entry);
+  const [playlist, setPlaylist] = useState<Playlist | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  const handlePlayAll = () => {
-    if (playlistTracks.length > 0) {
-      void play(playlistTracks[0], playlistTracks);
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion((v) => v + 1);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPlaylist(playlistId).then(
+      (loaded) => {
+        if (cancelled) return;
+        setPlaylist(loaded);
+        setError(null);
+      },
+      (err) => {
+        if (!cancelled) setError(errorMessage(err));
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [playlistId, version]);
+
+  const handleRemove = async (track: Track) => {
+    try {
+      await removeTrack(playlistId, track.id);
+      reload();
+    } catch (err) {
+      addNotification({ type: 'error', message: errorMessage(err) });
     }
   };
 
-  const handleDeletePlaylist = async () => {
-    if (window.confirm(`Are you sure you want to delete the playlist "${playlist.name}"?`)) {
-      await deletePlaylist(playlist.id);
+  const handleDelete = async () => {
+    try {
+      await deletePlaylist(playlistId);
       onBack();
+    } catch (err) {
+      addNotification({ type: 'error', message: errorMessage(err) });
     }
   };
 
-  const handleRemoveTrack = async (e: React.MouseEvent, trackId: number) => {
-    e.stopPropagation();
-    await removeTrack(playlist.id, trackId);
-  };
+  const back = (
+    <Button variant="ghost" size="sm" onClick={onBack} className="-ml-3 mb-3">
+      <ArrowLeft size={16} />
+      Playlists
+    </Button>
+  );
+
+  if (!playlist) {
+    return (
+      <div>
+        {back}
+        {error ? (
+          <EmptyState
+            icon={WifiOff}
+            title="This playlist could not be loaded"
+            action={<Button onClick={reload}>Try again</Button>}
+          >
+            {error}
+          </EmptyState>
+        ) : (
+          <div className="py-20">
+            <LoadingSpinner />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const { tracks } = playlist;
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={onBack}>
-            <ArrowLeft size={16} />
-            Back
-          </Button>
-          <h1 className="text-2xl font-bold">{playlist.name}</h1>
-          <span className="text-xs text-zinc-500">
-            {playlistTracks.length} {playlistTracks.length === 1 ? 'track' : 'tracks'}
-          </span>
+      {back}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight break-words">{playlist.name}</h1>
+          {playlist.description && <p className="mt-1 text-sm text-zinc-400">{playlist.description}</p>}
+          <p className="mt-1 text-sm text-zinc-500">
+            {plural(tracks.length, 'song')}
+            {tracks.length > 0 && ` · ${formatTotal(tracks.reduce((sum, t) => sum + (t.duration || 0), 0))}`}
+          </p>
         </div>
-
-        <div className="flex items-center gap-3">
-          {playlistTracks.length > 0 && (
-            <Button size="sm" onClick={handlePlayAll}>
-              <Play size={15} />
-              Play All
+        <div className="flex items-center gap-2">
+          {tracks.length > 0 && (
+            <Button onClick={() => void play(undefined, tracks)}>
+              <Play size={16} fill="currentColor" />
+              Play
             </Button>
           )}
-          <Button variant="danger" size="sm" onClick={() => void handleDeletePlaylist()}>
-            <Trash2 size={15} />
-            Delete Playlist
+          <Button variant="danger" onClick={() => setConfirmingDelete(true)}>
+            <Trash2 size={16} />
+            Delete
           </Button>
         </div>
       </div>
 
-      {playlist.description && (
-        <p className="text-sm text-zinc-400 mb-6">{playlist.description}</p>
-      )}
-
-      {playlistTracks.length === 0 ? (
-        <Card>
-          <p className="text-zinc-500 text-sm text-center py-10">
-            This playlist is empty. Add tracks from the Library using the &ldquo;+&rdquo; button.
-          </p>
-        </Card>
+      {tracks.length === 0 ? (
+        <EmptyState
+          icon={ListMusic}
+          title="This playlist is empty"
+          action={
+            <Button variant="secondary" onClick={() => setActiveView('library')}>
+              Go to library
+            </Button>
+          }
+        >
+          Use the add to playlist button beside any song in your library.
+        </EmptyState>
       ) : (
-        <div className="space-y-2">
-          {playlistTracks.map((t, i) => {
-            const isCurrent = currentTrack?.id === t.id;
+        <ol>
+          {tracks.map((track, i) => {
+            const isCurrent = track.id === currentId;
             return (
-              <Card
-                key={t.id || i}
-                onClick={() => {
-                  if (isCurrent) {
-                    void togglePlay();
-                  } else {
-                    void play(t, playlistTracks);
-                  }
-                }}
-                className={`flex items-center gap-4 cursor-pointer transition-all group ${
-                  isCurrent
-                    ? 'border-indigo-500/50 bg-indigo-500/10'
-                    : 'hover:border-indigo-500/30'
+              <li
+                key={track.id}
+                className={`group flex items-center gap-3 px-2 py-2 rounded-xl ${
+                  isCurrent ? 'bg-indigo-500/10' : 'hover:bg-white/[0.04]'
                 }`}
               >
-                <span className="text-xs text-zinc-500 w-6 text-right font-mono">{i + 1}</span>
-                <div
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
-                    isCurrent
-                      ? 'gradient-accent text-white shadow-md'
-                      : 'bg-white/5 text-zinc-400 group-hover:text-white'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => void (isCurrent ? togglePlay() : play(track, tracks))}
+                  aria-label={`${isCurrent && isPlaying ? 'Pause' : 'Play'} ${track.title}`}
+                  className="flex flex-1 items-center gap-3 min-w-0 text-left rounded-lg"
                 >
-                  <Music size={16} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className={`text-sm font-medium truncate ${isCurrent ? 'text-indigo-400 font-semibold' : ''}`}>
-                    {t.title}
-                  </p>
-                  <p className="text-xs text-zinc-500 truncate">{t.artist || 'Unknown Artist'}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-zinc-500 tabular-nums">
-                    {t.duration && t.duration > 0
-                      ? `${Math.floor(t.duration / 60)}:${Math.floor(t.duration % 60)
-                          .toString()
-                          .padStart(2, '0')}`
-                      : '—'}
+                  <span className="w-6 text-right text-xs text-zinc-500 tabular-nums">{i + 1}</span>
+                  <TrackArt track={track} playing={isCurrent && isPlaying} />
+                  <span className="min-w-0">
+                    <span className={`block text-sm font-medium truncate ${isCurrent ? 'text-indigo-300' : ''}`}>
+                      {track.title}
+                    </span>
+                    <span className="block text-xs text-zinc-500 truncate">{track.artist}</span>
                   </span>
-                  <button
-                    onClick={(e) => void handleRemoveTrack(e, t.id)}
-                    className="opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-red-400 transition-all p-1 cursor-pointer"
-                    title="Remove from playlist"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </Card>
+                </button>
+                <span className="hidden sm:block">
+                  <TrackBadges bpm={track.bpm} musicalKey={track.musicalKey} />
+                </span>
+                <span className="w-12 text-right text-xs text-zinc-500 tabular-nums">
+                  {formatDuration(track.duration)}
+                </span>
+                <IconButton
+                  label={`Remove ${track.title} from playlist`}
+                  onClick={() => void handleRemove(track)}
+                  className="sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                >
+                  <X size={16} />
+                </IconButton>
+              </li>
             );
           })}
-        </div>
+        </ol>
       )}
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="Delete this playlist?"
+        confirmLabel="Delete playlist"
+        onConfirm={handleDelete}
+        onClose={() => setConfirmingDelete(false)}
+      >
+        "{playlist.name}" will be deleted. The songs stay in your library.
+      </ConfirmDialog>
     </div>
   );
 }
