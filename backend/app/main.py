@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.database.connection import init_db, recover_interrupted_analyses
+from app.services import analysis_queue
 from app.services.mix_profile_service import start_library_preparation
 
 
@@ -33,7 +34,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Initialize database tables
     init_db()
-    recover_interrupted_analyses()
+    for track_id in recover_interrupted_analyses():
+        analysis_queue.submit(track_id)
     stop_preparation = start_library_preparation()
 
     yield

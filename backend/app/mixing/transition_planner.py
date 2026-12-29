@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Track, TrackAnalysis, AnalysisStatus
 from app.audio_analysis.analyzer import analyze_track_audio
-from app.mixing.automix import build_eq_automation, describe_blend, plan_blend
+from app.audio_analysis.gate import heavy_audio_work
+from app.mixing.automix import build_eq_automation, describe_blend, describe_vocals, plan_blend
 from app.mixing.bpm_matcher import calculate_bpm_compatibility
 from app.mixing.harmonic_matcher import calculate_harmonic_compatibility
 from app.mixing.phrase_aligner import align_phrases
@@ -21,6 +22,7 @@ from app.mixing.energy_matcher import calculate_energy_compatibility
 from app.mixing.vocal_matcher import calculate_vocal_compatibility
 from app.mixing.transition_scorer import calculate_transition_score
 from app.services.mix_profile_service import get_mix_profile
+from app.services.vocal_timing import get_sung_spans
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +64,8 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
         }
 
     try:
-        results = analyze_track_audio(file_path=file_path, track_id=track.id)
+        with heavy_audio_work:
+            results = analyze_track_audio(file_path=file_path, track_id=track.id)
         if not analysis:
             analysis = TrackAnalysis(track_id=track.id)
             db.add(analysis)
@@ -210,7 +213,14 @@ def plan_transition(
     # 7. Blend: bar-accurate when both files could be read, estimated otherwise
     if profile_from and profile_to:
         blend = plan_blend(
-            profile_from, profile_to, harmonic_res["score"], style, target_duration, beat_matching
+            profile_from,
+            profile_to,
+            harmonic_res["score"],
+            style,
+            target_duration,
+            beat_matching,
+            outgoing_vocals=get_sung_spans(track_from, db) if vocal_protection else None,
+            incoming_vocals=get_sung_spans(track_to, db) if vocal_protection else None,
         )
     else:
         duration = phrase_res["transition_duration"]
@@ -226,8 +236,10 @@ def plan_transition(
             "swap_length": duration / 4.0,
         }
 
-    # 8. EQ automation; when both songs have vocals, one singer is held back
-    duck_vocals = vocal_protection and vocal_res["vocal_clash_risk"] != "LOW"
+    # 8. EQ automation; when both songs may be sung at once, one singer is held back
+    shared_vocals = blend.get("shared_vocals")
+    may_clash = shared_vocals > 0 if shared_vocals is not None else vocal_res["vocal_clash_risk"] != "LOW"
+    duck_vocals = vocal_protection and may_clash
     eq_automation = build_eq_automation(blend, bass_management, duck_vocals)
     transition_type = "beat_match" if blend["beat_matched"] else "soft_fade"
     eq_strategy = "Bass swaps from one song to the other halfway" if bass_management else "Gentle mid and treble blend"
@@ -240,6 +252,9 @@ def plan_transition(
         describe_blend(blend) if "tempo_gap" in blend else phrase_res["explanation"],
         f"Strategy: {eq_strategy}.",
     ]
+    vocal_note = describe_vocals(blend)
+    if vocal_note:
+        recommendations.append(vocal_note)
 
     return {
         "from_track_id": from_track_id,

@@ -8,6 +8,36 @@ Identifies vocal segments, vocal-free intro/outro zones, and vocal collision ris
 from typing import Any
 import numpy as np
 import librosa
+from scipy.ndimage import median_filter
+
+
+# Neighbouring frames and frequency bins compared to tell tones from drum hits
+MEDIAN_SPAN = 31
+MEDIAN_HOP = 512
+PERCUSSIVE_MARGIN = 1.0
+
+
+def _harmonic_frames(y: np.ndarray, n_fft: int, hop_length: int) -> np.ndarray:
+    """Magnitude spectrum of the harmonic part of a song, every hop_length samples.
+
+    Median filtering, as in librosa's HPSS, but only for the frames that are used:
+    separating the whole song took most of a gigabyte and most of the analysis time.
+    """
+    half = MEDIAN_SPAN // 2
+    reach = half * MEDIAN_HOP
+    padded = np.pad(y, reach + n_fft // 2)
+    window = np.hanning(n_fft + 1)[:-1].astype(np.float32)
+    offsets = np.arange(MEDIAN_SPAN) * MEDIAN_HOP
+    frames = []
+    for start in range(0, len(y) + 1, hop_length):
+        blocks = np.stack([padded[start + o : start + o + n_fft] for o in offsets])
+        around = np.abs(np.fft.rfft(blocks * window, axis=1)).astype(np.float32)
+        current = around[half]
+        tonal = np.median(around, axis=0)
+        percussive = median_filter(current, size=MEDIAN_SPAN, mode="reflect")
+        mask = librosa.util.softmask(tonal, percussive * PERCUSSIVE_MARGIN, power=2.0, split_zeros=True)
+        frames.append(current * mask)
+    return np.stack(frames, axis=1)
 
 
 def detect_vocal_activity(
@@ -42,11 +72,7 @@ def detect_vocal_activity(
             "vocal_segments": [],
         }
 
-    # 1. Harmonic-Percussive separation to isolate tonal vocal content
-    # Use small kernel for fast computation
-    y_harm, _ = librosa.effects.hpss(y, margin=(1.0, 5.0))
-
-    # 2. Compute spectrogram of harmonic component
+    # 1. Spectrum of the tonal (harmonic) part, at one frame per time step
     hop_length = int(sr * frame_length_sec)
     n_fft = min(2048, len(y))
     if len(y) < n_fft:
@@ -59,7 +85,7 @@ def detect_vocal_activity(
             "vocal_segments": [],
         }
 
-    spec = np.abs(librosa.stft(y_harm, n_fft=n_fft, hop_length=hop_length))
+    spec = _harmonic_frames(y, n_fft, hop_length)
     freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
 
     # 3. Vocal formant mask: 300 Hz to 3400 Hz
@@ -69,7 +95,8 @@ def detect_vocal_activity(
     vocal_ratio = vocal_energy / total_energy
 
     # 4. Spectral flatness in vocal band (vocals have lower flatness than percussion/noise)
-    flatness = librosa.feature.spectral_flatness(y=y_harm, n_fft=n_fft, hop_length=hop_length)[0]
+    flatness = librosa.feature.spectral_flatness(S=spec)[0]
+
     min_len = min(len(vocal_ratio), len(flatness))
     vocal_ratio = vocal_ratio[:min_len]
     flatness = flatness[:min_len]

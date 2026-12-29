@@ -18,6 +18,8 @@ Testing is split across frontend unit/integration testing, Web Audio engine veri
 | `test_transitions.py` | Transition Intelligence | 5-factor scoring model, Camelot harmonic shifts, phrase alignment cues, tempo ratio |
 | `test_ai_mixing.py` | Advanced AI Mixing | Vocal Activity Detection (VAD 300–3400 Hz), structural phrase segmentation, vocal protection |
 | `test_production_hardening.py` | Production Hardening | Path traversal storage guards, extension security, equal-power energy conservation ($\cos^2 + \sin^2 = 1$), extreme BPM handling |
+| `test_automix.py` | AutoMix | Beat grid accuracy, blend planning, bass swap, mix profile cache |
+| `test_imports_and_vocals.py` | Imports & Vocals | One analysis at a time, simultaneous duplicate uploads, restart recovery, storage containment, mixing around the singing |
 | `test_regressions.py` | Fixed Bugs | Recommendations, smart shuffle, lyrics caching and overrides, playlist counts, interrupted analysis |
 
 `conftest.py` points every test at temporary storage, so running the suite never touches your real library.

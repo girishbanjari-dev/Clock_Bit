@@ -4,91 +4,30 @@ import json
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 import librosa
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.database.connection import SessionLocal, get_db
+from app.database.connection import get_db
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.api.schemas.analysis import (
     AnalysisQueuedResponse,
     AnalysisResponse,
     WaveformResponse,
 )
-from app.audio_analysis.analyzer import analyze_track_audio
+from app.audio_analysis.gate import heavy_audio_work
 from app.audio_analysis.waveform_generator import generate_waveform_peaks
+from app.services import analysis_queue
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/tracks", tags=["analysis"])
 
 
-def run_analysis_task(track_id: int) -> None:
-    """Background task to run audio analysis and update database.
-
-    Args:
-        track_id: ID of the track to analyze.
-    """
-    db = SessionLocal()
-    try:
-        track = db.query(Track).filter(Track.id == track_id).first()
-        if not track:
-            logger.error("Track %d not found for analysis", track_id)
-            return
-
-        analysis = db.query(TrackAnalysis).filter(TrackAnalysis.track_id == track_id).first()
-        if not analysis:
-            analysis = TrackAnalysis(track_id=track_id, analysis_status=AnalysisStatus.PROCESSING)
-            db.add(analysis)
-        else:
-            analysis.analysis_status = AnalysisStatus.PROCESSING
-        db.commit()
-
-        # Run analysis
-        audio_path = Path(track.file_path)
-        if not audio_path.exists():
-            logger.error("Audio file %s not found on disk", track.file_path)
-            analysis.analysis_status = AnalysisStatus.FAILED
-            db.commit()
-            return
-
-        res = analyze_track_audio(audio_path, track_id)
-
-        # Update analysis record
-        analysis.bpm = res["bpm"]
-        analysis.musical_key = res["musical_key"]
-        analysis.key_confidence = res["key_confidence"]
-        analysis.energy = res["energy"]
-        analysis.beat_positions = json.dumps(res["beat_positions"])
-        analysis.phrase_boundaries = json.dumps(res.get("phrase_boundaries", {}))
-        analysis.vocal_activity = json.dumps(res.get("vocal_activity", {}))
-        analysis.analysis_status = AnalysisStatus.COMPLETED
-
-        # If track duration was missing or 0, update it
-        if not track.duration or track.duration <= 0:
-            track.duration = res["duration"]
-
-        db.commit()
-        logger.info("Successfully analyzed and saved track %d", track_id)
-
-    except Exception as exc:
-        logger.exception("Error analyzing track %d: %s", track_id, exc)
-        try:
-            analysis = db.query(TrackAnalysis).filter(TrackAnalysis.track_id == track_id).first()
-            if analysis:
-                analysis.analysis_status = AnalysisStatus.FAILED
-                db.commit()
-        except Exception:
-            pass
-    finally:
-        db.close()
-
-
 @router.post("/{track_id}/analyze", response_model=AnalysisQueuedResponse, status_code=202)
-async def queue_analysis(
+def queue_analysis(
     track_id: int,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> AnalysisQueuedResponse:
     """Queue audio analysis for a track.
@@ -98,7 +37,6 @@ async def queue_analysis(
 
     Args:
         track_id: ID of the track to analyze.
-        background_tasks: FastAPI background tasks runner.
         db: Database session.
 
     Returns:
@@ -124,7 +62,7 @@ async def queue_analysis(
         analysis.analysis_status = AnalysisStatus.PENDING
         db.commit()
 
-    background_tasks.add_task(run_analysis_task, track_id)
+    analysis_queue.submit(track_id)
 
     return AnalysisQueuedResponse(
         message="Analysis queued. Processing will complete in background.",
@@ -134,7 +72,7 @@ async def queue_analysis(
 
 
 @router.get("/{track_id}/analysis", response_model=AnalysisResponse)
-async def get_analysis(
+def get_analysis(
     track_id: int,
     db: Session = Depends(get_db),
 ) -> AnalysisResponse:
@@ -200,7 +138,8 @@ def get_waveform(
     if not audio_path.exists():
         raise HTTPException(status_code=404, detail="Audio file not found on disk.")
 
-    y, sr = librosa.load(str(audio_path), sr=22050, mono=True)
+    with heavy_audio_work:
+        y, sr = librosa.load(str(audio_path), sr=22050, mono=True)
     peaks = generate_waveform_peaks(y, num_peaks=200)
     duration = float(librosa.get_duration(y=y, sr=sr))
 

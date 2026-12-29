@@ -7,14 +7,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.audio_analysis.gate import heavy_audio_work
 from app.audio_analysis.mix_profile import ensure_mix_profile, load_mix_profile
 from app.database.connection import SessionLocal
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
 
 logger = logging.getLogger(__name__)
-
-# Decoding a whole song takes a lot of memory, so only one is analyzed at a time
-_building = threading.Lock()
 
 
 def get_mix_profile(track: Track, db: Session) -> dict[str, Any] | None:
@@ -23,7 +21,7 @@ def get_mix_profile(track: Track, db: Session) -> dict[str, Any] | None:
     profile = load_mix_profile(track.id, path)
     if profile:
         return profile
-    with _building:
+    with heavy_audio_work:
         profile = ensure_mix_profile(track.id, path)
     if profile and profile["bpm"]:
         db.query(TrackAnalysis).filter(

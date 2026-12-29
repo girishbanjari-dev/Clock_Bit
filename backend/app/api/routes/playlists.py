@@ -32,7 +32,7 @@ def _build_entry_response(entry: PlaylistTrack) -> PlaylistTrackResponse:
 
 
 @router.post("", response_model=PlaylistResponse, status_code=201)
-async def create_playlist(
+def create_playlist(
     data: PlaylistCreate,
     db: Session = Depends(get_db),
 ) -> PlaylistResponse:
@@ -53,7 +53,7 @@ async def create_playlist(
 
 
 @router.get("", response_model=PlaylistListResponse)
-async def list_playlists(
+def list_playlists(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -92,7 +92,7 @@ async def list_playlists(
 
 
 @router.get("/{playlist_id}", response_model=PlaylistDetailResponse)
-async def get_playlist(
+def get_playlist(
     playlist_id: int,
     db: Session = Depends(get_db),
 ) -> PlaylistDetailResponse:
@@ -126,7 +126,7 @@ async def get_playlist(
 
 
 @router.post("/{playlist_id}/tracks", response_model=PlaylistTrackResponse, status_code=201)
-async def add_track_to_playlist(
+def add_track_to_playlist(
     playlist_id: int,
     data: PlaylistAddTrack,
     db: Session = Depends(get_db),
@@ -186,7 +186,7 @@ async def add_track_to_playlist(
 
 
 @router.delete("/{playlist_id}/tracks/{track_id}")
-async def remove_track_from_playlist(
+def remove_track_from_playlist(
     playlist_id: int,
     track_id: int,
     db: Session = Depends(get_db),
@@ -223,7 +223,7 @@ async def remove_track_from_playlist(
 
 
 @router.delete("/{playlist_id}", response_model=PlaylistDeleteResponse)
-async def delete_playlist(
+def delete_playlist(
     playlist_id: int,
     db: Session = Depends(get_db),
 ) -> PlaylistDeleteResponse:

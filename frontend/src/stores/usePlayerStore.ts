@@ -156,6 +156,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   let recommendationRequest: { trackId: number; done: Promise<void> } | null = null;
   let lyricsToken = 0;
   let consecutiveFailures = 0;
+  const lyricsRequests = new Map<number, Promise<LyricsResponse>>();
+  /** Songs whose lyrics the server already has, or knows not to exist. */
+  const lyricsLookedUp = new Set<number>();
 
   const patchDeck = (id: DeckId, patch: Partial<DeckState>) =>
     set((s) => (id === 'A' ? { deckA: { ...s.deckA, ...patch } } : { deckB: { ...s.deckB, ...patch } }));
@@ -228,6 +231,36 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     return track;
   };
 
+  /** One request per song, shared by the lyrics view and the transition planner. */
+  const requestLyrics = (trackId: number): Promise<LyricsResponse> => {
+    let request = lyricsRequests.get(trackId);
+    if (!request) {
+      request = getTrackLyrics(trackId)
+        .then((lyrics) => {
+          // 'error' means the lyrics service was out of reach, so ask again later
+          if (lyrics.fetch_status !== 'error') lyricsLookedUp.add(trackId);
+          return lyrics;
+        })
+        .finally(() => lyricsRequests.delete(trackId));
+      lyricsRequests.set(trackId, request);
+    }
+    return request;
+  };
+
+  /** Lyrics tell the server when a song is sung, so the mix can be planned around it. */
+  const planAroundVocals = async () => {
+    const { outgoing, incoming } = selectDecks(get());
+    if (!get().vocalProtection || !outgoing.track || !incoming.track) return;
+    const pair = [outgoing.track.id, incoming.track.id];
+    const missing = pair.filter((id) => !lyricsLookedUp.has(id));
+    if (missing.length === 0) return;
+
+    await Promise.allSettled(missing.map(requestLyrics));
+    const now = selectDecks(get());
+    const samePair = now.outgoing.track?.id === pair[0] && now.incoming.track?.id === pair[1];
+    if (samePair && !get().isCrossfading) await get().fetchTransitionPlan();
+  };
+
   /** Keep the idle deck loaded with whatever plays next. */
   const stageNext = async () => {
     if (get().isCrossfading) return; // Staged again as soon as the mix ends
@@ -245,6 +278,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
     if (selectDecks(get()).incoming.track?.id !== next.id) await loadDeck(idleId, next);
     await get().fetchTransitionPlan();
+    if (mode !== 'normal') void planAroundVocals();
   };
 
   /** Play a queue position from the start on the active deck. */
@@ -844,7 +878,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         ...(lyricsTrackId === trackId ? {} : { currentLyrics: null }),
       });
       try {
-        const lyrics = await getTrackLyrics(trackId, forceRefresh);
+        const lyrics = await (forceRefresh ? getTrackLyrics(trackId, true) : requestLyrics(trackId));
         if (token !== lyricsToken) return;
         const failed = lyrics.fetch_status === 'error';
         set({

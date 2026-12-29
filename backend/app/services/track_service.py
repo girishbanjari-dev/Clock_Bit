@@ -3,9 +3,10 @@
 import hashlib
 import logging
 import shutil
+import uuid
 from pathlib import Path
+from typing import BinaryIO
 
-from fastapi import UploadFile
 import soundfile as sf
 from tinytag import TinyTag
 
@@ -14,22 +15,22 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
-async def compute_file_hash(file: UploadFile) -> str:
+def compute_file_hash(file: BinaryIO) -> str:
     """Compute SHA-256 hash of an uploaded file.
 
     The file position is reset to the beginning after hashing.
 
     Args:
-        file: The uploaded file object.
+        file: The uploaded file's contents.
 
     Returns:
         Hexadecimal SHA-256 hash string.
     """
     sha256 = hashlib.sha256()
-    await file.seek(0)
-    while chunk := await file.read(8192):
+    file.seek(0)
+    while chunk := file.read(1024 * 1024):
         sha256.update(chunk)
-    await file.seek(0)
+    file.seek(0)
     return sha256.hexdigest()
 
 
@@ -69,14 +70,14 @@ def validate_file_size(file_size: int) -> None:
         )
 
 
-async def save_uploaded_file(file: UploadFile, file_hash: str, extension: str) -> Path:
+def save_uploaded_file(file: BinaryIO, file_hash: str, extension: str) -> Path:
     """Save an uploaded file to the music storage directory.
 
     The file is saved using its hash as the filename to prevent duplicates
     at the filesystem level.
 
     Args:
-        file: The uploaded file object.
+        file: The uploaded file's contents.
         file_hash: SHA-256 hash used as the filename.
         extension: File extension (without dot).
 
@@ -87,10 +88,22 @@ async def save_uploaded_file(file: UploadFile, file_hash: str, extension: str) -
     storage_dir.mkdir(parents=True, exist_ok=True)
 
     dest = storage_dir / f"{file_hash}.{extension}"
-    await file.seek(0)
+    file.seek(0)
 
-    with open(dest, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    # Written under a temporary name, so an interrupted upload never looks complete
+    partial = dest.with_name(f"{dest.name}.{uuid.uuid4().hex}.part")
+    try:
+        with open(partial, "wb") as buffer:
+            shutil.copyfileobj(file, buffer, 1024 * 1024)
+        try:
+            partial.replace(dest)
+        except PermissionError:
+            # Windows won't replace a file in use. The name is the hash of the
+            # contents, so a complete file already there is the same one.
+            if not dest.is_file() or dest.stat().st_size != partial.stat().st_size:
+                raise
+    finally:
+        partial.unlink(missing_ok=True)
 
     return dest
 
@@ -113,6 +126,11 @@ def extract_title_from_filename(filename: str) -> str:
     return stem.strip().title()
 
 
+def is_inside_music_storage(path: Path) -> bool:
+    """Whether a file lies in the managed music folder, not merely beside it."""
+    return path.resolve().is_relative_to(settings.music_storage_resolved)
+
+
 def delete_track_file(file_path: str) -> bool:
     """Delete a track's audio file from storage safely.
 
@@ -125,13 +143,9 @@ def delete_track_file(file_path: str) -> bool:
         True if the file was deleted, False if it was not found or outside storage.
     """
     path = Path(file_path).resolve()
-    base_dir = settings.music_storage_resolved.resolve()
-    try:
-        path.relative_to(base_dir)
-    except ValueError:
-        if not str(path).lower().startswith(str(base_dir).lower()):
-            logger.warning("Refusing to delete file outside music storage: %s", file_path)
-            return False
+    if not is_inside_music_storage(path):
+        logger.warning("Refusing to delete file outside music storage: %s", file_path)
+        return False
 
     if path.exists():
         path.unlink()

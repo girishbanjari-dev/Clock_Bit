@@ -62,12 +62,23 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
 
 
-def recover_interrupted_analyses() -> None:
-    """Mark analyses cut off by a shutdown as failed so they can be queued again."""
+def recover_interrupted_analyses() -> list[int]:
+    """Sort out analyses cut off by a shutdown.
+
+    The one that was running is marked as failed, in case the song itself brought
+    the app down; it can still be queued again by hand.
+
+    Returns:
+        IDs of the tracks that were still waiting, to be queued again.
+    """
     from app.database.models import AnalysisStatus, TrackAnalysis
 
     with SessionLocal() as db:
-        db.query(TrackAnalysis).filter(
-            TrackAnalysis.analysis_status.in_([AnalysisStatus.PENDING, AnalysisStatus.PROCESSING])
-        ).update({TrackAnalysis.analysis_status: AnalysisStatus.FAILED}, synchronize_session=False)
+        db.query(TrackAnalysis).filter(TrackAnalysis.analysis_status == AnalysisStatus.PROCESSING).update(
+            {TrackAnalysis.analysis_status: AnalysisStatus.FAILED}, synchronize_session=False
+        )
         db.commit()
+        waiting = db.query(TrackAnalysis.track_id).filter(
+            TrackAnalysis.analysis_status == AnalysisStatus.PENDING
+        )
+        return [track_id for (track_id,) in waiting.order_by(TrackAnalysis.track_id)]

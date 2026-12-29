@@ -3,12 +3,12 @@
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import FileResponse
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.config import settings
 from app.database.connection import get_db
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.api.schemas.tracks import (
@@ -17,12 +17,14 @@ from app.api.schemas.tracks import (
     TrackListResponse,
     TrackResponse,
 )
+from app.services import analysis_queue
 from app.services.track_service import (
     compute_file_hash,
     delete_track_caches,
     delete_track_file,
     extract_audio_metadata,
     extract_title_from_filename,
+    is_inside_music_storage,
     save_uploaded_file,
     validate_file_extension,
     validate_file_size,
@@ -45,9 +47,15 @@ def build_track_response(track: Track) -> TrackResponse:
     return res
 
 
+def _duplicate_error(existing: Track) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail=f"This file has already been imported as '{existing.title}' (ID: {existing.id}).",
+    )
+
+
 @router.post("/import", response_model=TrackImportResponse, status_code=201)
-async def import_track(
-    background_tasks: BackgroundTasks,
+def import_track(
     file: UploadFile = File(..., description="Audio file to import"),
     db: Session = Depends(get_db),
 ) -> TrackImportResponse:
@@ -72,30 +80,20 @@ async def import_track(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    # Read all content to determine size
-    content = await file.read()
-    file_size = len(content)
-    await file.seek(0)
-
-    # Validate size
     try:
-        validate_file_size(file_size)
+        validate_file_size(file.size or 0)
     except ValueError as exc:
         raise HTTPException(status_code=413, detail=str(exc))
 
     # Compute hash for duplicate detection
-    file_hash = await compute_file_hash(file)
+    file_hash = compute_file_hash(file.file)
 
     # Check for duplicate
     existing = db.query(Track).filter(Track.file_hash == file_hash).first()
     if existing:
-        raise HTTPException(
-            status_code=409,
-            detail=f"This file has already been imported as '{existing.title}' (ID: {existing.id}).",
-        )
+        raise _duplicate_error(existing)
 
-    # Save file
-    saved_path = await save_uploaded_file(file, file_hash, extension)
+    saved_path = save_uploaded_file(file.file, file_hash, extension)
 
     # Extract metadata (ID3 tags and accurate duration)
     meta = extract_audio_metadata(saved_path, file.filename)
@@ -108,18 +106,24 @@ async def import_track(
         file_path=str(saved_path),
         duration=meta["duration"],
         format=extension,
-        file_size=file_size,
+        file_size=file.size or saved_path.stat().st_size,
         file_hash=file_hash,
         # Recorded up front so clients know a result is on its way
         analysis=TrackAnalysis(analysis_status=AnalysisStatus.PENDING),
     )
     db.add(track)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # The same file was uploaded twice at once, and the other request won
+        db.rollback()
+        existing = db.query(Track).filter(Track.file_hash == file_hash).first()
+        if not existing:
+            raise
+        raise _duplicate_error(existing)
     db.refresh(track)
 
-    # Automatically queue Phase 3 audio analysis in background
-    from app.api.routes.analysis import run_analysis_task
-    background_tasks.add_task(run_analysis_task, track.id)
+    analysis_queue.submit(track.id)
 
     return TrackImportResponse(
         message=f"Track '{meta['title']}' imported successfully.",
@@ -128,7 +132,7 @@ async def import_track(
 
 
 @router.get("", response_model=TrackListResponse)
-async def list_tracks(
+def list_tracks(
     search: str | None = Query(None, description="Search tracks by title or artist"),
     format: str | None = Query(None, description="Filter by audio format"),
     skip: int = Query(0, ge=0, description="Number of records to skip"),
@@ -171,7 +175,7 @@ async def list_tracks(
 
 
 @router.get("/{track_id}", response_model=TrackResponse)
-async def get_track(
+def get_track(
     track_id: int,
     db: Session = Depends(get_db),
 ) -> TrackResponse:
@@ -196,7 +200,7 @@ async def get_track(
 
 
 @router.get("/{track_id}/stream")
-async def stream_track(
+def stream_track(
     track_id: int,
     db: Session = Depends(get_db),
 ) -> FileResponse:
@@ -214,13 +218,8 @@ async def stream_track(
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
     audio_path = Path(track.file_path).resolve()
-    base_dir = settings.music_storage_resolved.resolve()
-    # Normalize paths for cross-platform containment verification
-    try:
-        audio_path.relative_to(base_dir)
-    except ValueError:
-        if not str(audio_path).lower().startswith(str(base_dir).lower()):
-            raise HTTPException(status_code=403, detail="Access denied: audio path outside storage directory.")
+    if not is_inside_music_storage(audio_path):
+        raise HTTPException(status_code=403, detail="Access denied: audio path outside storage directory.")
 
     if not audio_path.exists():
         raise HTTPException(status_code=404, detail="Audio file not found on storage disk.")
@@ -234,7 +233,7 @@ async def stream_track(
 
 
 @router.delete("/{track_id}", response_model=TrackDeleteResponse)
-async def delete_track(
+def delete_track(
     track_id: int,
     db: Session = Depends(get_db),
 ) -> TrackDeleteResponse:
