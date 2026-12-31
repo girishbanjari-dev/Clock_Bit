@@ -35,9 +35,6 @@ const DEFAULT_PREFERENCES: Preferences = {
 };
 
 const DEFAULT_SHUFFLE_SETTINGS: ShuffleSettings = {
-  max_bpm_diff: 15,
-  max_tempo_adjustment_pct: 8,
-  harmonic_preference: 'flexible',
   energy_preference: 'balanced',
   recent_exclusion_count: 5,
   transition_duration: 8,

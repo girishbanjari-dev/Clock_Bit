@@ -1,125 +1,83 @@
 # AutoMix AI
 
-### Intelligent Music Mixing & DJ-Style Playback Platform
+### Automatic DJ mixing for your own music library
 
-> **Automatically analyze, synchronize, and mix consecutive songs to create seamless, continuous music experiences.**
-
-![Phase 1: Project Foundation](https://img.shields.io/badge/Phase%201-Completed-brightgreen)
-![Frontend](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Vite%20%2B%20Tailwind-61DAFB)
-![Backend](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Python%203.15-009688)
-![Database](https://img.shields.io/badge/Database-SQLite%20%2B%20SQLAlchemy%202.0-003B57)
-![Tests](https://img.shields.io/badge/Tests-Pytest%20Passing-success)
+AutoMix AI plays your songs like a DJ set. It works out the tempo, beats, key, loudness, singing and sections of every song, then plans how each one should flow into the next.
 
 ---
 
-## 1. Project Overview
+## What it does
 
-**AutoMix AI** is an intelligent music mixing and playback platform designed to transform ordinary music listening into a continuous DJ-style experience.
+- **AutoMix**: locks the beats of two songs together and glides from one tempo to the other. Songs that don't fit get a filter sweep, an echo-out, a breakdown mix or a short fade instead.
+- **Mixes around the singing**, using synced lyrics where there are any, and a small trained vocal detector otherwise.
+- **Four modes**: Normal, Assisted (suggests each mix and waits for your approval), AutoMix, and AI DJ (also picks new songs when the queue runs out).
+- **DJ Studio**: two decks with scrolling waveforms, beats and sections, EQ, tempo and volume, a crossfader, and a preview of the next mix.
+- **Even loudness and no clipping**: songs are levelled, and a look-ahead limiter guards the output.
+- **Smart Shuffle**: orders songs by tempo, key, energy and how well they would mix.
+- **Library, playlists, and synced lyrics** from [LRCLIB](https://lrclib.net).
 
-Unlike traditional music players that only use simple volume-based crossfading, AutoMix AI analyzes musical characteristics (BPM, key, beat grid, energy, vocal activity) to determine how consecutive songs should transition into each other.
-
----
-
-## 2. Architecture & Technologies
-
-### Frontend (`frontend/`)
-- **React 19** + **TypeScript** with **Vite** bundler
-- **Tailwind CSS v4** (`@tailwindcss/vite`) with dark modern DJ console theme
-- **Zustand** state stores for library, player, playlists, and UI
-- **Lucide React** icon library
-- **Web Audio API** engine architecture (dual-deck playback in Phase 4)
-
-### Backend (`backend/`)
-- **FastAPI** + **Uvicorn** REST API with CORS support
-- **SQLAlchemy 2.0** ORM with SQLite (WAL mode, foreign key enforcement)
-- **Audio Processing**: Librosa, NumPy, SciPy, SoundFile
-- **Static File Streaming**: Serves audio directly from managed storage
-
-### Storage Structure (`storage/`)
-- `storage/music/`: Original audio tracks (deduplicated by SHA-256)
-- `storage/waveforms/`: Generated waveform caches
-- `storage/analysis/`: Acoustic analysis caches
-- `storage/database/`: SQLite database (`automix.db`)
+Your music stays on your computer. The only thing sent out is the title, artist, album and length of a song when its lyrics are looked up on LRCLIB. This happens for the current song, and in the mixing modes for the next one if *Vocal guard* is on.
 
 ---
 
-## 3. Quick Start Guide
+## Getting started
 
-### Prerequisites
-- Python 3.12+ (or 3.15)
-- Node.js 18+ and npm
-- Git
+You need Windows, Python 3.12 or newer, and Node.js 22.18 or newer. Run the setup once:
 
-### Backend Setup
 ```powershell
-# From the project root:
-cd backend
-
-# Create & activate virtual environment
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-# Note: If PowerShell blocks script execution, run:
-# Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run server
-uvicorn app.main:app --reload --port 8000
-```
-- API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
-- Health Check: [http://localhost:8000/api/health](http://localhost:8000/api/health)
-
-### Frontend Setup
-```powershell
-# In a separate terminal:
-cd frontend
-
-# Install packages
-npm install
-
-# Start development server
-npm run dev
-```
-- Web Application: [http://localhost:5173](http://localhost:5173)
-
----
-
-## 4. Running Tests
-
-### Backend Unit Tests
-```powershell
-cd backend
-.\.venv\Scripts\Activate.ps1
-pytest
+.\scripts\setup_backend.ps1
 ```
 
-### Frontend Build & Typecheck
 ```powershell
-cd frontend
-npm run build
+.\scripts\setup_frontend.ps1
 ```
 
+If PowerShell blocks the scripts, first run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`.
+
+Then start the backend and the frontend, each in its own terminal:
+
+```powershell
+cd backend; .\.venv\Scripts\python -m uvicorn app.main:app --port 8000
+```
+
+```powershell
+cd frontend; npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173) and import some MP3, WAV or FLAC files (up to 50 MB each). Songs can be played at once; mixing gets better when their analysis is done, which takes up to about ten seconds per song.
+
+**Updating**: stop the backend before starting the new version. The database is backed up and upgraded on the next start.
+
 ---
 
-## 5. Development Roadmap
+## Troubleshooting
 
-- [x] **Phase 1: Project Foundation** (Monorepo setup, FastAPI backend, React/TS UI, SQLite DB, health monitoring)
-- [x] **Phase 2: Music Library & Playback** (Local audio streaming, metadata extraction with TinyTag & SoundFile, playlist queueing, format filtering)
-- [ ] **Phase 3: Audio Analysis Engine** (Librosa BPM detection, beat grid, musical key, energy profiles)
-- [ ] **Phase 4: Dual-Deck Audio Engine** (Web Audio API dual-deck playback, crossfader, 3-band EQ)
-- [ ] **Phase 5: Intelligent Transitions** (Beat-matching, phrase alignment, harmonic mixing)
-- [ ] **Phase 6: Advanced AI Mixing** (Vocal protection, frequency-aware mixing, bass swapping)
-- [ ] **Phase 7: Product Experience** (Smart Mix, AI DJ modes, real-time waveform visuals)
-- [ ] **Phase 8: Testing & Production** (Performance tuning, browser compatibility, distribution)
+| Problem | What to do |
+|---|---|
+| "AutoMix AI is already running with this library" | Another backend is still running. Press Ctrl+C in its terminal, then start again. |
+| Songs stopped playing after an update | An older backend is still running. Stop it and start the new one. |
+| The backend closes without an error while analyzing a song | Saved compiled code may be damaged. Stop the backend, and run in `backend`: `Get-ChildItem .venv\Lib\site-packages\librosa -Recurse -Include *.nbi,*.nbc \| Remove-Item` |
+| You need an earlier database | See [Upgrading the database](docs/ARCHITECTURE.md#upgrading-the-database). |
 
 ---
 
-## 6. Documentation
+## Checks
 
-Detailed technical docs are available in the `docs/` folder:
-- [Architecture](docs/ARCHITECTURE.md)
-- [REST API Reference](docs/API.md)
-- [Audio Engine Specification](docs/AUDIO_ENGINE.md)
-- [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
-- [Testing Strategy](docs/TESTING.md)
+```powershell
+.\scripts\run_tests.ps1
+```
+
+This runs the backend tests, and the frontend lint, tests and build. GitHub runs the same checks on every push.
+
+---
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): how the parts fit together, database upgrades
+- [Audio engine](docs/AUDIO_ENGINE.md): how mixes are planned and played, and how accurate the analysis is
+- [API](docs/API.md)
+- [Testing](docs/TESTING.md)
+- [Roadmap](docs/DEVELOPMENT_ROADMAP.md): what is done, and what could come next
+- [Project report](docs/PROJECT_REPORT.md): the audit, what changed, and the known limits
+
+Built with FastAPI, SQLAlchemy, SQLite, librosa and scikit-learn; React, TypeScript, Vite, Tailwind CSS, Zustand and Web Audio.

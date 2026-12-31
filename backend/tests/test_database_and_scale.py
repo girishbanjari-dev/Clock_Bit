@@ -3,6 +3,8 @@
 import errno
 import json
 import sqlite3
+import subprocess
+import sys
 import time
 import uuid
 
@@ -19,6 +21,7 @@ from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.main import app
 from app.mixing.shortlist import SongIndex, closest
 from app.mixing.smart_shuffle import optimize_smart_shuffle
+from app.single_instance import claim_library
 
 client = TestClient(app)
 
@@ -61,8 +64,8 @@ def old_database(tmp_path, monkeypatch):
     db.execute("INSERT INTO playlist_tracks VALUES (1, 1, 2, 1)")
     db.execute("INSERT INTO transition_history VALUES (1, 1, 2, 'now')")
     db.commit()
-    yield path
     db.close()
+    yield path
 
 
 def read(path, sql):
@@ -109,6 +112,26 @@ def test_failed_upgrade_changes_nothing(old_database, monkeypatch, damage):
     assert read(old_database, "PRAGMA user_version") == [(0,)]
     assert read(old_database, "SELECT track_id FROM playlist_tracks") == [(2,)]
     assert read(old_database, "SELECT COUNT(*) FROM transition_history") == [(1,)]
+
+
+def test_library_in_use_is_not_upgraded(old_database):
+    running = sqlite3.connect(old_database)
+    running.execute("SELECT COUNT(*) FROM tracks").fetchone()
+    with pytest.raises(MigrationError, match="Stop it, then start again"):
+        migrate(old_database)
+    assert read(old_database, "PRAGMA user_version") == [(0,)]
+    assert not (old_database.parent / "backups").exists()
+    running.close()
+    assert migrate(old_database)
+
+
+def test_only_one_server_uses_a_library(tmp_path):
+    first = claim_library(tmp_path)
+    script = f"from app.single_instance import claim_library; claim_library(__import__('pathlib').Path({str(tmp_path)!r}))"
+    second = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert second.returncode != 0 and "already running" in second.stderr
+    first.close()
+    assert subprocess.run([sys.executable, "-c", script]).returncode == 0
 
 
 def test_library_from_a_newer_app_is_left_alone(old_database):

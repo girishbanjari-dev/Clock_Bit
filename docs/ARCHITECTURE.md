@@ -2,61 +2,21 @@
 
 ## Overview
 
-AutoMix AI follows a modern decoupled architecture separating real-time browser audio playback from compute-intensive backend audio intelligence and transition generation.
+The backend analyzes songs and plans mixes; the browser plays them. They share nothing but a REST API, so playback never waits for analysis.
 
 ```
-                 USER
-                   │
-                   ▼
-       REACT + TYPESCRIPT FRONTEND (Vite, Tailwind, Zustand)
-                   │
-        ┌──────────┴──────────┐
-        │          │          │
-        ▼          ▼          ▼
-     Library    Player     AutoMix UI
-        │          │          │
-        └──────────┬──────────┘
-                   │
-             API COMMUNICATION (Axios / REST)
-                   │
-                   ▼
-             FASTAPI BACKEND (Python 3.15, Uvicorn)
-                   │
-        ┌──────────┴──────────┐
-        │                     │
-        ▼                     ▼
-   AUDIO ANALYSIS        MIX INTELLIGENCE
-        │                     │
-        ▼                     ▼
-   BPM DETECTION        TRANSITION SCORING
-   BEAT DETECTION       PHRASE ALIGNMENT
-   KEY DETECTION        TEMPO MATCHING
-   ENERGY ANALYSIS      EQ PLANNING
-   VOCAL ANALYSIS       MIX PLANNING
-        │                     │
-        └──────────┬──────────┘
-                   │
-                   ▼
-             SQLITE DATABASE (SQLAlchemy ORM, WAL Mode)
-                   │
-                   ▼
-            ANALYSIS RESULTS
-                   │
-                   ▼
-          WEB AUDIO API ENGINE (Browser-side)
-                   │
-        ┌──────────┴──────────┐
-        │                     │
-        ▼                     ▼
-      DECK A                DECK B
-        │                     │
-        └──────────┬──────────┘
-                   │
-                   ▼
-          INTELLIGENT CROSSFADE
-                   │
-                   ▼
-             AUDIO OUTPUT
+ BROWSER                                      BACKEND
+ React interface                              FastAPI routes (app/api/)
+   │                                            │
+ Zustand stores  ──────── REST API ────────►  Services (app/services/)
+   │                                            │  analysis queue, library upgrade,
+ Audio engine (src/audio/)                      │  lyrics, vocal timing
+   two decks ─► crossfader ─► limiter           │
+   beat lock, effects, preview                Analysis (app/audio_analysis/)     Mixing (app/mixing/)
+                                                tempo, bars, key, loudness,        transition planner,
+                                                energy, singing, sections          Smart Shuffle, matches
+                                                │
+                                              SQLite, and files under storage/
 ```
 
 ## Architectural Layers
@@ -69,7 +29,8 @@ AutoMix AI follows a modern decoupled architecture separating real-time browser 
 ### 2. Backend API Layer (`backend/app/api/`)
 - **Technology**: FastAPI, Pydantic v2, Uvicorn.
 - **Role**: RESTful endpoints for track import, metadata, playback queues, and analysis requests.
-- **Static Streaming**: Audio files stored under `storage/music/` served via `/static/music/`.
+- **Streaming**: the decks play `GET /api/tracks/{id}/stream`, which supports seeking.
+- **One at a time**: the server locks its library (`single_instance.py`), so a second copy stops before it touches the database.
 
 ### 3. Data & Storage Layer (`storage/` & `backend/app/database/`)
 - **Technology**: SQLite 3 with SQLAlchemy 2.0.
@@ -86,7 +47,7 @@ The schema version is kept in SQLite's `user_version`. When the server starts wi
 2. runs the missing migrations in one transaction, and
 3. checks that no rows were lost and nothing refers to a missing row.
 
-If anything fails, the database stays as it was and the server says why instead of starting. To go back to a backup, stop the server, delete `automix.db`, `automix.db-wal` and `automix.db-shm`, and copy the backup to `storage/database/automix.db`.
+An upgrade does not start while another program has the database open. If anything fails, the database stays as it was and the server says why instead of starting. To go back to a backup, stop the server, delete `automix.db`, `automix.db-wal` and `automix.db-shm`, and copy the backup to `storage/database/automix.db`.
 
 To change the schema, update `models.py` and append a function to `MIGRATIONS`. Never edit the existing ones.
 

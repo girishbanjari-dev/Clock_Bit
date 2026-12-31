@@ -10,13 +10,14 @@ from app.config import settings
 
 # Resolve the database path relative to backend/ directory
 _db_url = settings.DATABASE_URL
-_db_file: Path | None = None
+# The SQLite file, or None for another kind of database
+database_file: Path | None = None
 if _db_url.startswith("sqlite:///"):
     _relative = _db_url.replace("sqlite:///", "")
     _resolved = (Path(__file__).parent.parent.parent / _relative).resolve()
     _resolved.parent.mkdir(parents=True, exist_ok=True)
     _db_url = f"sqlite:///{_resolved}"
-    _db_file = _resolved
+    database_file = _resolved
 
 engine = create_engine(
     _db_url,
@@ -66,11 +67,11 @@ def init_db() -> None:
     import app.database.models  # noqa: F401 — ensure models are registered
     from app.database.migrations import mark_current, migrate
 
-    if _db_file:
-        migrate(_db_file)
+    if database_file:
+        migrate(database_file)
     Base.metadata.create_all(bind=engine)
-    if _db_file:
-        mark_current(_db_file)
+    if database_file:
+        mark_current(database_file)
 
 
 def recover_interrupted_analyses() -> list[int]:

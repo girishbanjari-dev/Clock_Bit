@@ -81,3 +81,5 @@ To retrain the vocal detector once more songs have synced lyrics, run this from 
 ## 4. Transition Scoring Formula
 
 $$\text{Transition Score} = 0.25 \times \text{BPM} + 0.20 \times \text{Key} + 0.25 \times \text{Phrase} + 0.15 \times \text{Energy} + 0.15 \times \text{Vocal}$$
+
+*Phrase* rates the planned mix: its type, and whether it starts on a phrase. *Vocal* takes off points for singing that is faded out or overlaps (`blend_score.py`). These weights are rules chosen by hand, not learned.

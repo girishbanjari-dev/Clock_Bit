@@ -2,10 +2,8 @@ import axios from 'axios';
 import type {
   BackgroundStatus,
   Track,
-  TrackAnalysis,
   Playlist,
   CreatePlaylistPayload,
-  HealthResponse,
   TrackListResponse,
   TrackImportResponse,
   PlaylistListResponse,
@@ -52,13 +50,6 @@ function normalizeTrack(raw: Track): Track {
   };
 }
 
-// ── Health ───────────────────────────────────────────────────────────────────
-
-export async function getHealth(): Promise<HealthResponse> {
-  const { data } = await api.get<HealthResponse>('/health');
-  return data;
-}
-
 export async function getBackgroundStatus(): Promise<BackgroundStatus> {
   const { data } = await api.get<BackgroundStatus>('/status');
   return data;
@@ -87,11 +78,6 @@ export async function getTracks(): Promise<Track[]> {
     tracks.push(...data.tracks.map(normalizeTrack));
     if (data.tracks.length === 0 || tracks.length >= data.total) return tracks;
   }
-}
-
-export async function getTrack(id: number): Promise<Track> {
-  const { data } = await api.get<Track>(`/tracks/${id}`);
-  return normalizeTrack(data);
 }
 
 export async function deleteTrack(id: number): Promise<void> {
@@ -137,11 +123,6 @@ export async function deletePlaylist(id: number): Promise<void> {
 
 export async function analyzeTrack(id: number): Promise<{ message: string }> {
   const { data } = await api.post<{ message: string }>(`/tracks/${id}/analyze`);
-  return data;
-}
-
-export async function getTrackAnalysis(id: number): Promise<TrackAnalysis> {
-  const { data } = await api.get<TrackAnalysis>(`/tracks/${id}/analysis`);
   return data;
 }
 

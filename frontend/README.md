@@ -1,27 +1,22 @@
 # AutoMix AI — Frontend
 
-React 19 + TypeScript frontend built with Vite, Tailwind CSS v4, and Zustand.
+React, TypeScript, Vite, Tailwind CSS and Zustand, with a Web Audio engine.
 
-## Features
-- Modern dark DJ console theme
-- Zustand state management
-- Real-time player bar and mode switching (Normal, Smart Mix, AI DJ)
-- Music library with file import and search
-- Playlist management
-- Web Audio API engine preparation
+| Folder | What is in it |
+|---|---|
+| `src/audio/` | Decks, crossfader, beat lock, effects, limiter, mix preview |
+| `src/stores/` | Player, library, playlists and interface state |
+| `src/components/`, `src/pages/` | The interface |
+| `src/hooks/`, `src/utils/`, `src/services/` | Shared behaviour, helpers, and the API client |
+| `tests/` | Tests for the engine and helpers, on Node's own test runner |
 
-## Development
 ```powershell
 npm install
 npm run dev
 ```
 
-## Production Build
 ```powershell
-npm run build
+npm run lint; npm test; npm run build
 ```
 
-## Linting
-```powershell
-npm run lint
-```
+How the engine works is described in [docs/AUDIO_ENGINE.md](../docs/AUDIO_ENGINE.md).

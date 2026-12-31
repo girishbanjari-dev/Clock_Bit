@@ -144,10 +144,13 @@ Compute an intelligent DJ transition plan between two tracks with 5-factor scori
   "to_track_id": 2,
   "style": "balanced",
   "target_duration": 8,
+  "beat_matching": true,
   "bass_management": true,
   "vocal_protection": true
 }
 ```
+
+Leave out `target_duration` to let AutoMix choose. The answer names the `transition_type`, where it starts in both songs, the tempos to glide between, and the volume, EQ, filter and echo moves. See [Audio engine](AUDIO_ENGINE.md#2-transitions).
 
 ### `GET /api/transitions/recommendations/{track_id}`
 Rank all library tracks by harmonic and BPM compatibility with the specified active track.
@@ -162,7 +165,7 @@ Rate a transition that was played, from 1 to 5, or `null` to take the rating bac
 Retrieve recent transition execution logs and mixing metrics.
 
 ### `POST /api/transitions/smart-shuffle`
-Intelligently sequences queue and playlist tracks using 6-factor compatibility scoring (25% BPM, 20% Harmonic Camelot Key, 20% Energy trajectory, 20% Phrase boundary, 10% Vocal clash protection, 5% Artist/Album variety) and temperature-based softmax candidate sampling.
+Intelligently sequences queue and playlist tracks one song after another, by tempo (25%), key (20%), energy (20%), how good the planned mix would be (20%), overlapping vocals (10%) and variety of artists (5%), with some chance so the order differs each time. Mixes are planned for the first 100 places; tempo, key and energy decide the rest.
 
 - **Body:**
 ```json

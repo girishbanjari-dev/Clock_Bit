@@ -49,16 +49,6 @@ export interface PlaylistListResponse {
   total: number;
 }
 
-export interface TrackAnalysis {
-  id: number;
-  trackId: number;
-  bpm: number;
-  musicalKey: string;
-  keyConfidence: number;
-  energy: number;
-  analysisStatus: AnalysisStatus;
-}
-
 export type AnalysisStatus = 'pending' | 'processing' | 'completed' | 'failed';
 
 // ── Playlist Types ───────────────────────────────────────────────────────────
@@ -91,12 +81,6 @@ export type PlayerMode = 'normal' | 'assisted' | 'smart-mix' | 'ai-dj';
 export type MixingStyle = 'smooth' | 'balanced' | 'energetic';
 
 // ── API Types ────────────────────────────────────────────────────────────────
-
-export interface HealthResponse {
-  status: string;
-  version: string;
-  timestamp: string;
-}
 
 export interface Notification {
   id: string;
@@ -243,9 +227,6 @@ export interface TransitionHistoryItem {
 export type ShuffleMode = 'off' | 'normal' | 'smart' | 'ai-dj';
 
 export interface ShuffleSettings {
-  max_bpm_diff: number;
-  max_tempo_adjustment_pct: number;
-  harmonic_preference: 'strict' | 'flexible' | 'any';
   energy_preference: 'smooth' | 'balanced' | 'energetic';
   recent_exclusion_count: number;
   transition_duration: number;

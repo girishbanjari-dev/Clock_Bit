@@ -10,10 +10,11 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database.connection import engine, init_db, recover_interrupted_analyses
+from app.database.connection import database_file, engine, init_db, recover_interrupted_analyses
 from app.logging_config import configure_logging
 from app.services import analysis_queue
 from app.services.mix_profile_service import start_library_preparation
+from app.single_instance import claim_library
 
 
 # Room for everything a form upload contains besides the file
@@ -37,7 +38,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     ]:
         dir_path.mkdir(parents=True, exist_ok=True)
 
-    # Initialize database tables
+    # Before anything touches the library
+    library_lock = claim_library(database_file.parent) if database_file else None
+
+    # Upgrade the database, or create a new one
     init_db()
     for track_id in recover_interrupted_analyses():
         analysis_queue.submit(track_id)
@@ -48,6 +52,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     stop_preparation.set()
     # Closing the last connection merges recent changes into the database file
     engine.dispose()
+    if library_lock:
+        library_lock.close()
 
 
 configure_logging(settings.DEBUG)

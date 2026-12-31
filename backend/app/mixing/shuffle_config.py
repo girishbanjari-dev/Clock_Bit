@@ -55,8 +55,6 @@ class SmartShuffleSettings:
     """Operational settings for candidate selection and sequencing."""
 
     max_bpm_diff: float = 15.0
-    max_tempo_adjustment_pct: float = 8.0
-    harmonic_preference: Literal["strict", "flexible", "any"] = "flexible"
     energy_preference: Literal["smooth", "balanced", "energetic"] = "balanced"
     recent_exclusion_count: int = 5
     transition_duration: float = 8.0

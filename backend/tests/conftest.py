@@ -16,6 +16,9 @@ os.environ["AUTOMIX_DATABASE_URL"] = f"sqlite:///{(_storage / 'test.db').as_posi
 os.environ["AUTOMIX_MUSIC_STORAGE_PATH"] = str(_storage / "music")
 os.environ["AUTOMIX_WAVEFORM_PATH"] = str(_storage / "waveforms")
 os.environ["AUTOMIX_ANALYSIS_PATH"] = str(_storage / "analysis")
+# Numba saves compiled code for later runs. Two processes writing it at once can damage
+# it, which would crash the app itself from then on, so the tests keep their own.
+os.environ["NUMBA_CACHE_DIR"] = str(_storage / "numba")
 
 
 @pytest.fixture(scope="session", autouse=True)

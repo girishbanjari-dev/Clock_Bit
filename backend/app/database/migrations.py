@@ -19,6 +19,7 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 BACKUPS_KEPT = 5
+SOLE_USE_WAIT_MS = 2000
 
 
 class MigrationError(RuntimeError):
@@ -91,6 +92,27 @@ def _row_counts(db: sqlite3.Connection) -> dict[str, int]:
     return {name: db.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for (name,) in tables.fetchall()}
 
 
+def _require_sole_use(db: sqlite3.Connection, database: Path) -> None:
+    """Refuse to go on while another program has the database open.
+
+    Releases before the server lock existed keep running when a newer copy is
+    started, and cannot work with an upgraded database. Leaving WAL mode is only
+    possible for the last connection; the app turns it back on when it connects.
+    """
+    if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+        return
+    db.execute(f"PRAGMA busy_timeout = {SOLE_USE_WAIT_MS}")
+    try:
+        alone = db.execute("PRAGMA journal_mode = DELETE").fetchone()[0] == "delete"
+    except sqlite3.OperationalError:
+        alone = False
+    if not alone:
+        raise MigrationError(
+            f"{database} has to be upgraded, but another program is using it, probably a copy of "
+            "AutoMix AI that is still running. Stop it, then start again. Nothing was changed."
+        )
+
+
 def migrate(database: Path) -> Path | None:
     """Bring a database up to date.
 
@@ -120,6 +142,7 @@ def migrate(database: Path) -> Path | None:
                 f"or restore an earlier copy from {database.parent / 'backups'}."
             )
 
+        _require_sole_use(db, database)
         backup = backup_database(database, f"v{version}")
         logger.info("Upgrading the database from version %d to %d. Backup: %s", version, len(MIGRATIONS), backup)
         db.execute("BEGIN IMMEDIATE")
