@@ -22,15 +22,13 @@ from app.api.schemas.tracks import (
     TrackResponse,
 )
 from app.services import analysis_queue
-from app.services.cover_service import CoverSize, delete_covers, get_cover, store_cover
+from app.services.cover_service import CoverSize, get_cover, store_cover
+from app.services.folder_service import may_play, remove_track
 from app.services.loop_clip import LONGEST_CLIP_SECONDS, cut_loop
 from app.services.track_service import (
     compute_file_hash,
-    delete_track_caches,
-    delete_track_file,
     extract_audio_metadata,
     extract_title_from_filename,
-    is_inside_music_storage,
     save_uploaded_file,
     validate_file_extension,
     validate_file_size,
@@ -124,7 +122,7 @@ def import_track(
         format=extension,
         file_size=file.size or saved_path.stat().st_size,
         file_hash=file_hash,
-        cover_color=store_cover(saved_path),
+        cover_color=store_cover(saved_path, saved_path.name),
         # Recorded up front so clients know a result is on its way
         analysis=TrackAnalysis(analysis_status=AnalysisStatus.PENDING),
     )
@@ -228,7 +226,7 @@ def get_track_levels(track_id: int, db: Session = Depends(get_db)) -> TrackLevel
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
     audio_path = track.audio_path
-    profile = load_mix_profile(track_id, audio_path)
+    profile = load_mix_profile(track_id, audio_path, track.source_key)
     if profile:
         loudness = profile["loudness"]
     else:
@@ -253,7 +251,7 @@ def get_track_cover(
 ) -> FileResponse:
     """Get the album cover stored inside a track's audio file."""
     track = db.query(Track).filter(Track.id == track_id).first()
-    cover = get_cover(track.audio_path, size) if track else None
+    cover = get_cover(track.audio_path, track.source_key, size) if track else None
     if not cover:
         raise HTTPException(status_code=404, detail="This song has no cover.")
     # The app adds the file's hash to the address, so a cover never changes under it
@@ -301,11 +299,11 @@ def stream_track(
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
     audio_path = track.audio_path.resolve()
-    if not is_inside_music_storage(audio_path):
-        raise HTTPException(status_code=403, detail="Access denied: audio path outside storage directory.")
+    if not may_play(db, audio_path):
+        raise HTTPException(status_code=403, detail="Access denied: this file was not added to the library.")
 
     if not audio_path.exists():
-        raise HTTPException(status_code=404, detail="Audio file not found on storage disk.")
+        raise HTTPException(status_code=404, detail="The song's file was not found.")
 
     media_type = f"audio/{track.format}" if track.format != "mp3" else "audio/mpeg"
     return FileResponse(
@@ -320,7 +318,9 @@ def delete_track(
     track_id: int,
     db: Session = Depends(get_db),
 ) -> TrackDeleteResponse:
-    """Delete a track and its associated file.
+    """Delete a track from the library, and AutoMix's copy of it.
+
+    A song that is played from the user's own file leaves the library; the file stays.
 
     Args:
         track_id: ID of the track to delete.
@@ -333,20 +333,8 @@ def delete_track(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
-    title, audio_path = track.title, track.audio_path
-
-    # Delete the database record (cascades to analysis, playlist entries, transitions)
-    db.delete(track)
-    db.commit()
-
-    # Then the files. Windows refuses to delete a file that is still being streamed;
-    # that leaves an orphaned file, not a broken library entry.
-    try:
-        delete_covers(audio_path)
-        delete_track_file(audio_path)
-        delete_track_caches(track_id)
-    except OSError as exc:
-        logger.warning("Could not remove files for deleted track %d: %s", track_id, exc)
+    title = track.title
+    remove_track(db, track)
 
     return TrackDeleteResponse(
         message=f"Track '{title}' deleted successfully.",

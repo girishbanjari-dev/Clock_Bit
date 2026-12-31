@@ -34,8 +34,8 @@ LEAST_VIVID = 0.12
 LEAST_WEIGHT = 0.003
 
 
-def _cover_file(audio_path: Path, size: str) -> Path:
-    return settings.cover_path_resolved / f"{audio_path.stem}-{size}.jpg"
+def _cover_file(source_key: str, size: str) -> Path:
+    return settings.cover_path_resolved / f"{Path(source_key).stem}-{size}.jpg"
 
 
 def main_color(image: "Image.Image") -> str:
@@ -61,8 +61,8 @@ def main_color(image: "Image.Image") -> str:
     return "#" + "".join(f"{round(channel * 255):02x}" for channel in color)
 
 
-def store_cover(audio_path: Path) -> str | None:
-    """Save the cover of an audio file.
+def store_cover(audio_path: Path, source_key: str) -> str | None:
+    """Save the cover of an audio file under the name of its contents.
 
     Returns:
         Its main colour, an empty string if the file has no usable cover, or None if
@@ -85,25 +85,25 @@ def store_cover(audio_path: Path) -> str | None:
     square = picture.crop((left, top, left + side, top + side))
     for size, pixels in SIZES.items():
         resized = square.resize((min(side, pixels),) * 2, Image.Resampling.LANCZOS)
-        target = _cover_file(audio_path, size)
+        target = _cover_file(source_key, size)
         partial = target.with_suffix(".tmp")
         resized.save(partial, "JPEG", quality=JPEG_QUALITY, optimize=True)
         partial.replace(target)
     return main_color(square)
 
 
-def get_cover(audio_path: Path, size: CoverSize) -> Path | None:
+def get_cover(audio_path: Path, source_key: str, size: CoverSize) -> Path | None:
     """The stored cover of an audio file, saved again if it went missing."""
-    file = _cover_file(audio_path, size)
+    file = _cover_file(source_key, size)
     if not file.is_file() and audio_path.is_file():
-        store_cover(audio_path)
+        store_cover(audio_path, source_key)
     return file if file.is_file() else None
 
 
-def delete_covers(audio_path: Path) -> None:
+def delete_covers(source_key: str) -> None:
     """Remove the stored covers of a deleted song."""
     for size in SIZES:
-        _cover_file(audio_path, size).unlink(missing_ok=True)
+        _cover_file(source_key, size).unlink(missing_ok=True)
 
 
 def find_missing_covers(db: Session, stopped=lambda: False) -> None:
@@ -116,5 +116,5 @@ def find_missing_covers(db: Session, stopped=lambda: False) -> None:
             return
         track = db.get(Track, track_id)
         if track and track.audio_path.is_file():
-            track.cover_color = store_cover(track.audio_path)
+            track.cover_color = store_cover(track.audio_path, track.source_key)
             db.commit()

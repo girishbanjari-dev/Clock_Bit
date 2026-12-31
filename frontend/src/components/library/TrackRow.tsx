@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { ListEnd, ListPlus, Loader2, Pause, Play, Sparkles, Trash2 } from 'lucide-react';
+import { FileQuestionMark, ListEnd, ListPlus, Loader2, Pause, Play, Sparkles, Trash2 } from 'lucide-react';
 import { analyzeTrack, errorMessage } from '../../services/api';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -76,7 +76,15 @@ export const TrackRow = memo(function TrackRow({ track, allTracks, onAddToPlayli
       </td>
 
       <td className="py-2 px-3 hidden sm:table-cell">
-        {track.bpm ? (
+        {track.missing ? (
+          <span
+            title={track.filePath}
+            className="inline-flex items-center gap-1.5 text-xs text-amber-300"
+          >
+            <FileQuestionMark size={14} />
+            File not found
+          </span>
+        ) : track.bpm ? (
           <div className="flex items-center gap-1.5">
             <TrackBadges bpm={track.bpm} musicalKey={track.musicalKey} />
             {match !== undefined && !isCurrent && (

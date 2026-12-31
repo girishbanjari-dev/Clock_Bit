@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database.connection import database_file, engine, init_db, recover_interrupted_analyses
 from app.logging_config import configure_logging
-from app.services import analysis_queue
+from app.services import analysis_queue, folder_service
 from app.services.mix_profile_service import start_library_preparation
 from app.single_instance import claim_library
 
@@ -46,10 +46,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     for track_id in recover_interrupted_analyses():
         analysis_queue.submit(track_id)
     stop_preparation = start_library_preparation()
+    folder_service.request_scan()
 
     yield
 
     stop_preparation.set()
+    folder_service.stop_scanning()
+    folder_service.wait_until_idle()
     # Closing the last connection merges recent changes into the database file
     engine.dispose()
     if library_lock:
@@ -111,6 +114,7 @@ from app.api.routes.playlists import router as playlists_router  # noqa: E402
 from app.api.routes.analysis import router as analysis_router  # noqa: E402
 from app.api.routes.transitions import router as transitions_router  # noqa: E402
 from app.api.routes.lyrics import router as lyrics_router  # noqa: E402
+from app.api.routes.folders import router as folders_router  # noqa: E402
 
 app.include_router(health_router)
 app.include_router(tracks_router)
@@ -118,6 +122,7 @@ app.include_router(playlists_router)
 app.include_router(analysis_router)
 app.include_router(transitions_router)
 app.include_router(lyrics_router)
+app.include_router(folders_router)
 
 # ---------------------------------------------------------------------------
 # Static files — serve stored music for frontend streaming

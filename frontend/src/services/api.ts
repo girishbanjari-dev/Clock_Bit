@@ -5,7 +5,6 @@ import type {
   Playlist,
   CreatePlaylistPayload,
   TrackListResponse,
-  TrackImportResponse,
   PlaylistListResponse,
   WaveformResponse,
   DeckView,
@@ -15,6 +14,7 @@ import type {
   TransitionHistoryItem,
   SmartShuffleResponse,
   LyricsMatch,
+  MusicFolders,
   LyricsResponse,
 } from '../types';
 
@@ -59,15 +59,6 @@ export async function getBackgroundStatus(): Promise<BackgroundStatus> {
 
 // ── Tracks ───────────────────────────────────────────────────────────────────
 
-export async function importTrack(file: File): Promise<Track> {
-  const form = new FormData();
-  form.append('file', file);
-  const { data } = await api.post<TrackImportResponse>('/tracks/import', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
-  return normalizeTrack(data.track);
-}
-
 const TRACK_PAGE_SIZE = 200;
 
 /** Every track in the library, fetched page by page. */
@@ -84,6 +75,46 @@ export async function getTracks(): Promise<Track[]> {
 
 export async function deleteTrack(id: number): Promise<void> {
   await api.delete(`/tracks/${id}`);
+}
+
+// ── Music folders ────────────────────────────────────────────────────────────
+
+export async function getMusicFolders(): Promise<MusicFolders> {
+  const { data } = await api.get<MusicFolders>('/folders');
+  return data;
+}
+
+/**
+ * Let the user choose in the system's own window; a web page can't learn where a file is.
+ * @returns Full paths, or none if the window was closed.
+ */
+export async function chooseMusic(kind: 'folder' | 'files'): Promise<string[]> {
+  const { data } = await api.post<{ paths: string[] }>('/folders/choose', { kind });
+  return data.paths;
+}
+
+export async function addMusicFolder(path: string): Promise<void> {
+  await api.post('/folders', { path });
+}
+
+export async function addMusicFiles(paths: string[]): Promise<void> {
+  await api.post('/folders/files', { paths });
+}
+
+export async function scanMusicFolders(): Promise<void> {
+  await api.post('/folders/scan', {});
+}
+
+/** @returns How many songs left the library. */
+export async function removeMusicFolder(id: number): Promise<number> {
+  const { data } = await api.delete<{ removed: number }>(`/folders/${id}`);
+  return data.removed;
+}
+
+/** Delete copies of songs that are played from the user's own file now. */
+export async function deleteSpareCopies(): Promise<{ count: number; bytes: number }> {
+  const { data } = await api.delete<{ count: number; bytes: number }>('/folders/copies');
+  return data;
 }
 
 // ── Playlists ────────────────────────────────────────────────────────────────
@@ -222,8 +253,8 @@ export async function getTrackTrim(trackId: number): Promise<number> {
 export async function getTrackLyrics(trackId: number, forceRefresh = false): Promise<LyricsResponse> {
   const { data } = await api.get<LyricsResponse>(`/lyrics/track/${trackId}`, {
     params: { force_refresh: forceRefresh },
-    // The server may try LRCLIB twice, at 3.5s each
-    timeout: 12000,
+    // The server may ask two providers, one of them with several searches
+    timeout: 25000,
   });
   return data;
 }

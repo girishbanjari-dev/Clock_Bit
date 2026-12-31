@@ -220,7 +220,11 @@ def test_matches_are_found_quickly_in_a_big_library(big_library):
 
 
 def test_status_is_quiet_when_nothing_runs():
-    assert client.get("/api/status").json() == {"analyzing": 0, "preparing": {"done": 0, "total": 0}}
+    assert client.get("/api/status").json() == {
+        "analyzing": 0,
+        "scanning": None,
+        "preparing": {"done": 0, "total": 0},
+    }
 
 
 def test_huge_uploads_are_turned_down_before_they_arrive():

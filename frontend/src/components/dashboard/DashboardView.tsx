@@ -10,7 +10,7 @@ import { EmptyState } from '../common/EmptyState';
 import { PageHeader } from '../common/PageHeader';
 import { Shelf } from '../common/Shelf';
 import { TrackArt } from '../common/TrackArt';
-import { ImportButton } from '../library/ImportButton';
+import { AddMusicButtons } from '../library/AddMusicButtons';
 
 const SHELF_SIZE = 16;
 /** Fewer songs than this don't make a mix of their own. */
@@ -132,9 +132,12 @@ export function DashboardView() {
         <div className="glass rounded-3xl p-7 sm:p-10">
           <h2 className="text-2xl font-bold tracking-tight">Bring your music to start mixing</h2>
           <p className="mt-2 mb-6 max-w-md text-sm text-zinc-300">
-            Import MP3, WAV or FLAC files. AutoMix finds their tempo and key, then blends them together.
+            Add the folder with your MP3, WAV or FLAC files. AutoMix plays them from there without copying them, finds their tempo
+            and key, and blends them together.
           </p>
-          <ImportButton />
+          <div className="flex flex-wrap gap-2">
+            <AddMusicButtons />
+          </div>
         </div>
       </>
     );

@@ -53,6 +53,8 @@ class Track(Base):
     # Main colour of the album cover as #rrggbb; empty if there is none, null if not looked for yet
     cover_color: str = Column(String(7), nullable=True)
     file_hash: str = Column(String(64), nullable=False, unique=True, index=True)
+    # The user's own file is gone, or on a drive that is not connected
+    missing: bool = Column(Boolean, default=False, server_default="0", nullable=False)
     created_at: datetime = Column(DateTime, default=_utcnow, nullable=False)
     updated_at: datetime = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 
@@ -72,8 +74,57 @@ class Track(Base):
         """Where the audio file is on this machine."""
         return settings.music_storage_resolved / self.file_path
 
+    @property
+    def linked(self) -> bool:
+        """Whether the song is played from the user's own file instead of a copy."""
+        path = Path(self.file_path)
+        return path.is_absolute() and not path.is_relative_to(settings.music_storage_resolved)
+
+    @property
+    def source_key(self) -> str:
+        """Names the contents of the file, wherever it is. Caches and copies go by it."""
+        return f"{self.file_hash}.{self.format}"
+
+    @property
+    def copy_path(self) -> Path:
+        """Where AutoMix's own copy is, if there is one."""
+        return settings.music_storage_resolved / self.source_key if self.linked else self.audio_path
+
     def __repr__(self) -> str:
         return f"<Track(id={self.id}, title='{self.title}', artist='{self.artist}')>"
+
+
+class MusicFolder(Base):
+    """A folder on the user's computer whose songs belong to the library."""
+
+    __tablename__ = "music_folders"
+
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    path: str = Column(String(1000), nullable=False, unique=True)
+    created_at: datetime = Column(DateTime, default=_utcnow, nullable=False)
+
+    @property
+    def exists(self) -> bool:
+        """Whether it can be reached right now."""
+        try:
+            return Path(self.path).is_dir()
+        except OSError:
+            return False
+
+
+class LocalFile(Base):
+    """A music file on the user's computer, so that it is only read again after a change."""
+
+    __tablename__ = "local_files"
+
+    path: str = Column(String(1000), primary_key=True)
+    size: int = Column(Integer, nullable=False)
+    mtime: float = Column(Float, nullable=False)
+    file_hash: str = Column(String(64), nullable=False, index=True)
+    # Taken out of the library, so scans leave it out
+    hidden: bool = Column(Boolean, default=False, nullable=False)
+    # Chosen by itself, not found in a folder
+    added_alone: bool = Column(Boolean, default=False, nullable=False)
 
 
 class TrackAnalysis(Base):

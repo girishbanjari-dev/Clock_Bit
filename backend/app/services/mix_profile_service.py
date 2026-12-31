@@ -34,10 +34,10 @@ progress = PreparationProgress()
 
 def get_mix_profile(track: Track, db: Session) -> dict[str, Any] | None:
     """Return a track's mix profile, building it if needed and updating its analysis."""
-    profile = load_mix_profile(track.id, track.audio_path)
+    profile = load_mix_profile(track.id, track.audio_path, track.source_key)
     if not profile:
         with heavy_audio_work:
-            profile = ensure_mix_profile(track.id, track.audio_path)
+            profile = ensure_mix_profile(track.id, track.audio_path, track.source_key)
     if profile:
         _update_analysis(track.id, profile, db)
     return profile
@@ -68,7 +68,7 @@ def _update_analysis(track_id: int, profile: dict[str, Any], db: Session) -> Non
 
 def cached_mix_profile(track: Track) -> dict[str, Any] | None:
     """Return a track's mix profile if there is one already, without analyzing anything."""
-    return load_mix_profile(track.id, track.audio_path)
+    return load_mix_profile(track.id, track.audio_path, track.source_key)
 
 
 def _prepare_library(stop: threading.Event) -> None:

@@ -129,7 +129,7 @@ def get_deck_view(track_id: int, db: Session = Depends(get_db)) -> DeckViewRespo
     track = db.query(Track).filter(Track.id == track_id).first()
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
-    waveform = get_deck_waveform(track_id, track.audio_path)
+    waveform = get_deck_waveform(track_id, track.audio_path, track.source_key)
     if not waveform:
         raise HTTPException(status_code=404, detail="Audio file not found on disk.")
 

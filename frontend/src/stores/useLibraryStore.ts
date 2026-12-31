@@ -10,8 +10,9 @@ interface LibraryState {
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   fetchTracks: () => Promise<void>;
-  /** Rejects when the import fails, so the caller can say why. */
-  importTrack: (file: File) => Promise<Track>;
+  /** Goes up when music was added, so that progress is watched from then on. */
+  scansStarted: number;
+  watchScan: () => void;
   deleteTrack: (id: number) => Promise<void>;
 }
 
@@ -36,11 +37,8 @@ export const useLibraryStore = create<LibraryState>((set) => ({
     }
   },
 
-  importTrack: async (file) => {
-    const track = await api.importTrack(file);
-    set((s) => ({ tracks: [track, ...s.tracks] }));
-    return track;
-  },
+  scansStarted: 0,
+  watchScan: () => set((s) => ({ scansStarted: s.scansStarted + 1 })),
 
   deleteTrack: async (id) => {
     await api.deleteTrack(id);

@@ -88,7 +88,7 @@ def analyze_track(track_id: int) -> None:
             return
 
         with heavy_audio_work:
-            res = analyze_track_audio(audio_path, track_id)
+            res = analyze_track_audio(audio_path, track_id, track.source_key)
 
         analysis.bpm = res["bpm"]
         analysis.musical_key = res["musical_key"]

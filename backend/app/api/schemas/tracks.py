@@ -32,6 +32,9 @@ class TrackResponse(BaseModel):
     file_size: int
     file_hash: str
     cover_color: str | None = None
+    # Played from the user's own file, and whether that can't be found right now
+    linked: bool = False
+    missing: bool = False
     created_at: datetime
     updated_at: datetime
     bpm: float | None = None

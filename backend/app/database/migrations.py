@@ -67,10 +67,17 @@ def _add_cover_color(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE tracks ADD COLUMN cover_color VARCHAR(7)")
 
 
+def _add_missing(db: sqlite3.Connection) -> None:
+    """Remember which of the user's own files can't be found. New tables are made by the ORM."""
+    if "missing" not in _columns(db, "tracks"):
+        db.execute("ALTER TABLE tracks ADD COLUMN missing BOOLEAN NOT NULL DEFAULT 0")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _add_profile_version_and_indexes,
     _store_file_names_instead_of_full_paths,
     _add_cover_color,
+    _add_missing,
 ]
 
 

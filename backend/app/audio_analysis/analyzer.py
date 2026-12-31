@@ -23,12 +23,13 @@ from app.audio_analysis.mix_profile import profile_song, save_mix_profile
 logger = logging.getLogger(__name__)
 
 
-def analyze_track_audio(file_path: Path, track_id: int) -> dict[str, Any]:
+def analyze_track_audio(file_path: Path, track_id: int, source: str | None = None) -> dict[str, Any]:
     """Execute the complete Phase 3 audio intelligence analysis on a music file.
 
     Args:
         file_path: Absolute or resolved path to the audio file on disk.
         track_id: ID of the track in the database.
+        source: Names the contents of the file for the caches, by default the file's name.
 
     Returns:
         Dict containing all analysis fields ready for database serialization:
@@ -53,8 +54,8 @@ def analyze_track_audio(file_path: Path, track_id: int) -> dict[str, Any]:
     # 3. Engine 1: Everything AutoMix needs: precise tempo and bars, loudness,
     #    energy, singing, and sections
     mix_profile = profile_song(file_path, stereo, int(sr))
-    save_mix_profile(track_id, file_path, mix_profile)
-    save_deck_waveform(track_id, file_path, build_deck_waveform(y, int(sr)))
+    save_mix_profile(track_id, file_path, mix_profile, source)
+    save_deck_waveform(track_id, file_path, build_deck_waveform(y, int(sr)), source)
     bpm = mix_profile["bpm"] or detect_bpm(y=y, sr=sr, onset_envelope=onset_env)
 
     # 4. Engine 2: Beat Grid & Interval Detection

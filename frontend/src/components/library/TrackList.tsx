@@ -52,7 +52,7 @@ export function TrackList({ tracks }: { tracks: Track[] }) {
     try {
       await usePlayerStore.getState().forgetTrack(track.id);
       await deleteTrack(track.id);
-      addNotification({ type: 'success', message: `Deleted "${track.title}".` });
+      addNotification({ type: 'success', message: `${track.linked ? 'Removed' : 'Deleted'} "${track.title}".` });
     } catch (err) {
       addNotification({ type: 'error', message: errorMessage(err) });
     }
@@ -104,13 +104,14 @@ export function TrackList({ tracks }: { tracks: Track[] }) {
       {deletingTrack && (
         <ConfirmDialog
           open
-          title="Delete this song?"
-          confirmLabel="Delete song"
+          title={deletingTrack.linked ? 'Remove this song?' : 'Delete this song?'}
+          confirmLabel={deletingTrack.linked ? 'Remove song' : 'Delete song'}
           onConfirm={() => handleDelete(deletingTrack)}
           onClose={() => setDeletingTrack(null)}
         >
-          "{deletingTrack.title}" and its audio file will be removed from your library and playlists. This can't be
-          undone.
+          {deletingTrack.linked
+            ? `"${deletingTrack.title}" leaves your library and playlists. The file stays on your computer.`
+            : `"${deletingTrack.title}" and AutoMix's copy of the file will be deleted. This can't be undone.`}
         </ConfirmDialog>
       )}
     </>

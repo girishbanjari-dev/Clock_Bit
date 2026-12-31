@@ -58,7 +58,7 @@ def test_songs_are_analyzed_one_at_a_time_without_blocking_requests(tmp_path, mo
     counter = threading.Lock()
     release = threading.Event()
 
-    def slow_analysis(file_path, track_id):
+    def slow_analysis(file_path, track_id, source):
         nonlocal running, most
         with counter:
             running += 1
@@ -108,8 +108,8 @@ def test_deleting_a_song_mid_analysis_leaves_nothing_behind(tmp_path, monkeypatc
     started, release = threading.Event(), threading.Event()
     real = analysis_queue.analyze_track_audio
 
-    def analysis(file_path, track_id):
-        result = real(file_path, track_id)
+    def analysis(file_path, track_id, source):
+        result = real(file_path, track_id, source)
         started.set()
         release.wait(10)
         return result

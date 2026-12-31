@@ -114,7 +114,12 @@ def get_track_recommendations(
     # would run the full audio pipeline inside this request.
     analyzed = (
         db.query(TrackAnalysis.track_id, TrackAnalysis.bpm, TrackAnalysis.musical_key, TrackAnalysis.energy)
-        .filter(TrackAnalysis.track_id != track_id, TrackAnalysis.analysis_status == AnalysisStatus.COMPLETED)
+        .join(TrackAnalysis.track)
+        .filter(
+            TrackAnalysis.track_id != track_id,
+            TrackAnalysis.analysis_status == AnalysisStatus.COMPLETED,
+            Track.missing.is_(False),
+        )
         .all()
     )
     own = current_track.analysis

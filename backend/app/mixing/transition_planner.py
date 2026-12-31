@@ -71,7 +71,7 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
 
     try:
         with heavy_audio_work:
-            results = analyze_track_audio(file_path=file_path, track_id=track.id)
+            results = analyze_track_audio(file_path=file_path, track_id=track.id, source=track.source_key)
         if not analysis:
             analysis = TrackAnalysis(track_id=track.id)
             db.add(analysis)

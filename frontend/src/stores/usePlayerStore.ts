@@ -560,7 +560,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     // ── Playback ─────────────────────────────────────────────────────────────
 
-    play: async (track, queue) => {
+    play: async (track, songs) => {
+      // Songs on a drive that is not connected would only be skipped one by one
+      const queue = songs?.filter((t) => !t.missing || t.id === track?.id);
       const { shuffleMode, currentTrack } = get();
       if (!track && !queue?.length) {
         if (!currentTrack) return;

@@ -10,13 +10,14 @@ import { plural } from '../../utils/format';
 const BUSY_POLL_MS = 4000;
 const IDLE_POLL_MS = 30000;
 
-const isBusy = (status: Status) => status.analyzing > 0 || status.preparing.total > 0;
+const isBusy = (status: Status) => status.analyzing > 0 || status.preparing.total > 0 || Boolean(status.scanning);
 
 export function BackgroundStatus() {
   const [status, setStatus] = useState<Status | null>(null);
   const wasBusy = useRef(false);
-  // A song just imported means work has started, so there is no need to wait for the next check
+  // More songs, or music just added, mean work has started: no need to wait for the next check
   const songCount = useLibraryStore((s) => s.tracks.length);
+  const scansStarted = useLibraryStore((s) => s.scansStarted);
 
   useEffect(() => {
     let timer = 0;
@@ -28,8 +29,8 @@ export function BackgroundStatus() {
         if (stopped) return;
         busy = isBusy(current);
         setStatus(current);
-        // Tempo, energy and sections have changed
-        if (wasBusy.current && !busy) void useLibraryStore.getState().fetchTracks();
+        // There are new songs, or tempo, energy and sections have changed
+        if (current.scanning || (wasBusy.current && !busy)) void useLibraryStore.getState().fetchTracks();
         wasBusy.current = busy;
       } catch {
         if (stopped) return;
@@ -42,11 +43,17 @@ export function BackgroundStatus() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [songCount]);
+  }, [songCount, scansStarted]);
 
   if (!status || !isBusy(status)) return null;
-  const { analyzing, preparing } = status;
-  const count = analyzing > 0 ? String(analyzing) : `${preparing.done} of ${preparing.total}`;
+  const { analyzing, preparing, scanning } = status;
+  const share = scanning ?? preparing;
+  const count = !scanning && analyzing > 0 ? String(analyzing) : `${share.done} of ${share.total}`;
+  const text = scanning
+    ? `Reading songs: ${count}`
+    : analyzing > 0
+      ? `Analyzing ${plural(analyzing, 'song')}`
+      : `Upgrading songs: ${count}`;
   return (
     <p
       role="status"
@@ -56,7 +63,7 @@ export function BackgroundStatus() {
       <Loader2 size={14} className="animate-spin text-indigo-300" />
       <span className="sm:hidden">{count}</span>
       <span className="hidden sm:inline">
-        {analyzing > 0 ? `Analyzing ${plural(analyzing, 'song')}` : `Upgrading songs: ${count}`}
+        {text}
       </span>
     </p>
   );

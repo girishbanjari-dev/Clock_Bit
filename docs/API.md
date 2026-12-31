@@ -207,13 +207,31 @@ Intelligently sequences queue and playlist tracks one song after another, by tem
 
 ---
 
-## Lyrics & Karaoke Sync (LRCLIB Integration)
+## Music Folders
+
+Requests from other websites are refused.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/folders` | The folders, the running or latest scan, and how much space copies take |
+| `POST /api/folders` | Add a folder: `{"path": "D:\\Music"}`. Its songs are played from there |
+| `POST /api/folders/files` | Add single songs: `{"paths": [...]}` |
+| `POST /api/folders/choose` | Show the system's window for choosing a `folder` or `files` (`{"kind": "folder"}`), and return the paths |
+| `POST /api/folders/scan` | Look for new, changed, moved and missing songs |
+| `DELETE /api/folders/{id}` | Take a folder and its songs out of the library. The files stay |
+| `DELETE /api/folders/copies` | Delete AutoMix's copies of songs that are played from an identical original |
+
+Tracks carry `linked` (played from the user's own file) and `missing` (that file can't be found). Deleting a linked track leaves its file alone.
+
+---
+
+## Lyrics & Karaoke Sync
 
 ### `GET /api/lyrics/track/{track_id}`
-Retrieve synchronized lyrics for a local track. Automatically queries local database cache first; if not found, queries LRCLIB open-source database (`https://lrclib.net`) using exact signature matching (title, artist, album, duration), parses standard LRC and word-level karaoke, and caches the result.
+Retrieve synchronized lyrics for a local track. Automatically queries local database cache first; if not found, looks for an `.lrc` file beside the song, then queries LRCLIB, and then lrcmux if LRCLIB has no timed lyrics. LRCLIB is an open-source database (`https://lrclib.net`) using exact signature matching (title, artist, album, duration), parses standard LRC and word-level karaoke, and caches the result.
 
 - **Query Parameters**:
-  - `force_refresh` (bool, default `false`): Force re-fetching from LRCLIB bypassing cache.
+  - `force_refresh` (bool, default `false`): Look the lyrics up again, bypassing the cache.
 
 - **Response (200 OK):**
 ```json

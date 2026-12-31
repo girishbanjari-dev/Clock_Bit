@@ -27,6 +27,8 @@ What the tests don't cover: how a mix sounds, and the interface as a whole, whic
 | `test_music_analysis.py` | Music Analysis | Vocal model inputs, silence and mono files, section boundaries, energy, phrase alignment, blend scores, upgrading older analyses |
 | `test_transition_types.py` | Loudness & Transitions | BS.1770 reference tone, loudness trim, choice of transition type, quiet intros and endings |
 | `test_keys_and_playlists.py` | Keys & Playlists | Every major and minor key on synthetic chords, playlist order, duplicates, deletions |
+| `test_music_folders.py` | Music Folders | Playing from the user's files without changing them, switching from copies, moved, changed and missing files, removing songs and folders, access from other websites |
+| `test_lyrics_providers.py` | Lyrics Lookup | Titles and artists as providers know them, the order of providers, other recordings, providers that fail |
 | `test_covers_and_loops.py` | Covers & Loops | Covers and their colours, damaged pictures, clean-up, loops without clicks or jumps in level, when a loop is chosen, varying transitions |
 | `test_regressions.py` | Fixed Bugs | Recommendations, smart shuffle, lyrics caching and overrides, playlist counts, interrupted analysis |
 

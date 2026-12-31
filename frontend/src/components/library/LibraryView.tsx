@@ -8,7 +8,7 @@ import { Button } from '../common/Button';
 import { EmptyState } from '../common/EmptyState';
 import { LoadingSpinner } from '../common/LoadingSpinner';
 import { PageHeader } from '../common/PageHeader';
-import { ImportButton } from './ImportButton';
+import { AddMusicButtons } from './AddMusicButtons';
 import { LibraryFilters } from './LibraryFilters';
 import { TrackList } from './TrackList';
 
@@ -59,7 +59,7 @@ export function LibraryView() {
             Smart Shuffle
           </Button>
         )}
-        <ImportButton />
+        <AddMusicButtons />
       </PageHeader>
 
       {tracks.length > 0 && <LibraryFilters filters={filters} onChange={setFilters} />}
@@ -80,7 +80,7 @@ export function LibraryView() {
         </EmptyState>
       ) : tracks.length === 0 ? (
         <EmptyState icon={Library} title="Your library is empty">
-          Import MP3, WAV or FLAC files to start mixing.
+          Add the folder with your MP3, WAV or FLAC files to start mixing.
         </EmptyState>
       ) : (
         <EmptyState

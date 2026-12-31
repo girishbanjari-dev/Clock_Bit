@@ -18,6 +18,13 @@ import { TEXT_INPUT } from '../common/styles';
 const HANDS_OFF_MS = 5000;
 const TIMING_STEP_MS = 250;
 
+/** Who to credit. Lyrics picked from a search come from LRCLIB too. */
+const PROVIDERS: Record<string, { name: string; url: string } | undefined> = {
+  lrclib: { name: 'LRCLIB', url: 'https://lrclib.net' },
+  user_override: { name: 'LRCLIB', url: 'https://lrclib.net' },
+  lrcmux: { name: 'lrcmux', url: 'https://lrcmux.dev' },
+};
+
 function LyricsSearch({ track, onDone }: { track: Track; onDone: () => void }) {
   const addNotification = useUIStore((s) => s.addNotification);
   const [query, setQuery] = useState(`${track.title} ${track.artist || ''}`.trim());
@@ -224,6 +231,7 @@ export function LyricsPanel() {
   }
 
   const searching = searchFor === track.id;
+  const provider = lyrics && PROVIDERS[lyrics.source];
   const timed = !loading && !lyrics?.instrumental && (lyrics?.lines?.length ?? 0) > 0;
   const plain = !loading && !lyrics?.instrumental && !timed && lyrics?.plain_lyrics;
 
@@ -285,14 +293,14 @@ export function LyricsPanel() {
           <RotateCw size={16} className={loading ? 'animate-spin' : ''} />
         </IconButton>
         {timed && <Timing />}
-        <a
-          href="https://lrclib.net"
+        {provider && <a
+          href={provider.url}
           target="_blank"
           rel="noopener noreferrer"
           className="ml-auto text-xs text-zinc-400 hover:text-white"
         >
-          Lyrics from LRCLIB
-        </a>
+          Lyrics from {provider.name}
+        </a>}
       </footer>
     </section>
   );

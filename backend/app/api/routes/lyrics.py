@@ -22,10 +22,10 @@ router = APIRouter(prefix="/api/lyrics", tags=["lyrics"])
 @router.get("/track/{track_id}", response_model=TrackLyricsResponse)
 def get_track_lyrics(
     track_id: int,
-    force_refresh: bool = Query(False, description="Bypass cache and refetch from LRCLIB"),
+    force_refresh: bool = Query(False, description="Look the lyrics up again"),
     db: Session = Depends(get_db),
 ) -> Any:
-    """Retrieve synchronized lyrics for a track, auto-fetching from LRCLIB if needed."""
+    """Retrieve synchronized lyrics for a track, looking them up if needed."""
     track = db.query(Track).filter(Track.id == track_id).first()
     if not track:
         raise HTTPException(

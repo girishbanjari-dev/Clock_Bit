@@ -12,6 +12,9 @@ export interface Track {
   file_size?: number;
   fileSize?: number;
   file_hash?: string;
+  /** Played from the user's own file instead of a copy, and whether that can't be found right now. */
+  linked?: boolean;
+  missing?: boolean;
   /** Main colour of the album cover; null if the file has none. */
   coverColor?: string | null;
   cover_color?: string | null;
@@ -28,6 +31,24 @@ export interface Track {
   analysisStatus?: string | null;
   smartShuffleScore?: number | null;
   smartShuffleReason?: string | null;
+}
+
+/** Where the library's songs are. */
+export interface MusicFolders {
+  folders: { id: number; path: string; song_count: number; available: boolean }[];
+  /** The running search through the folders, or the result of the last one. */
+  scan: {
+    running: boolean;
+    done: number;
+    total: number;
+    added: number;
+    linked: number;
+    unsupported: number;
+    unreadable: number;
+    too_long: number;
+  };
+  /** Copies that AutoMix keeps, and those it no longer needs. */
+  copies: { count: number; bytes: number; spare_count: number; spare_bytes: number };
 }
 
 /** Lyrics offered by LRCLIB for a search. */
@@ -51,11 +72,6 @@ export interface WaveformResponse {
 export interface TrackListResponse {
   tracks: Track[];
   total: number;
-}
-
-export interface TrackImportResponse {
-  message: string;
-  track: Track;
 }
 
 export interface PlaylistListResponse {
@@ -129,8 +145,10 @@ export interface EQAutomationPoint {
 
 /** Background work left on the server; everything is 0 when there is none. */
 export interface BackgroundStatus {
-  /** Imported songs waiting for analysis. */
+  /** New songs waiting for analysis. */
   analyzing: number;
+  /** The search through the music folders, while there is one. */
+  scanning?: { done: number; total: number } | null;
   /** Songs being brought up to date after an update. */
   preparing: { done: number; total: number };
 }

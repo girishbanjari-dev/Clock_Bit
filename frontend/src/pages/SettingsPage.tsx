@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
 import { SegmentedControl } from '../components/common/SegmentedControl';
 import { Slider } from '../components/common/Slider';
+import { MusicFoldersCard } from '../components/library/MusicFoldersCard';
 import { PLAYER_MODES } from '../components/player/modes';
 import { usePlayerStore } from '../stores/usePlayerStore';
 
@@ -106,6 +107,10 @@ export function SettingsPage() {
             </button>
           ))}
         </div>
+      </Section>
+
+      <Section title="Your music">
+        <MusicFoldersCard />
       </Section>
 
       <Section title="Transitions">

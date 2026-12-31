@@ -54,20 +54,26 @@ def _waveform_file(track_id: int) -> Path:
     return settings.waveform_path_resolved / f"{track_id}.deck.json"
 
 
-def save_deck_waveform(track_id: int, file_path: Path, waveform: dict[str, Any]) -> None:
+def save_deck_waveform(track_id: int, file_path: Path, waveform: dict[str, Any], source: str | None = None) -> None:
     """Cache a deck waveform next to the track's other waveform."""
     target = _waveform_file(track_id)
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".tmp")
-    partial.write_text(json.dumps({**waveform, "source": file_path.name}), encoding="utf-8")
+    partial.write_text(json.dumps({**waveform, "source": source or file_path.name}), encoding="utf-8")
     partial.replace(target)
 
 
-def get_deck_waveform(track_id: int, file_path: Path) -> dict[str, Any] | None:
-    """Return a track's deck waveform, measuring the file if there is none yet."""
+def get_deck_waveform(track_id: int, file_path: Path, source: str | None = None) -> dict[str, Any] | None:
+    """Return a track's deck waveform, measuring the file if there is none yet.
+
+    Args:
+        track_id: ID of the track.
+        file_path: Its audio file.
+        source: Names the contents of the file, by default the file's own name.
+    """
     try:
         cached = json.loads(_waveform_file(track_id).read_text(encoding="utf-8"))
-        if cached.get("version") == WAVEFORM_VERSION and cached.get("source") == file_path.name:
+        if cached.get("version") == WAVEFORM_VERSION and cached.get("source") == (source or file_path.name):
             return cached
     except (OSError, ValueError):
         pass
@@ -76,5 +82,5 @@ def get_deck_waveform(track_id: int, file_path: Path) -> dict[str, Any] | None:
     with heavy_audio_work:
         y, sr = librosa.load(str(file_path), sr=SAMPLE_RATE, mono=True)
         waveform = build_deck_waveform(y, int(sr))
-    save_deck_waveform(track_id, file_path, waveform)
+    save_deck_waveform(track_id, file_path, waveform, source)
     return waveform

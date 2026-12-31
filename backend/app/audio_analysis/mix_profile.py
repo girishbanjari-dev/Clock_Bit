@@ -249,29 +249,32 @@ def _profile_file(track_id: int) -> Path:
     return settings.analysis_path_resolved / f"{track_id}.mix.json"
 
 
-def save_mix_profile(track_id: int, file_path: Path, profile: dict[str, Any]) -> None:
+def save_mix_profile(track_id: int, file_path: Path, profile: dict[str, Any], source: str | None = None) -> None:
     """Cache a profile next to the track's other analysis files."""
     target = _profile_file(track_id)
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".tmp")
-    partial.write_text(json.dumps({**profile, "source": file_path.name}), encoding="utf-8")
+    partial.write_text(json.dumps({**profile, "source": source or file_path.name}), encoding="utf-8")
     partial.replace(target)
 
 
-def load_mix_profile(track_id: int, file_path: Path) -> dict[str, Any] | None:
-    """Return the cached profile, or None if it is missing, outdated, or for another file."""
+def load_mix_profile(track_id: int, file_path: Path, source: str | None = None) -> dict[str, Any] | None:
+    """Return the cached profile, or None if it is missing, outdated, or for another file.
+
+    ``source`` names the contents of the file, by default the file's own name.
+    """
     try:
         profile = json.loads(_profile_file(track_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     # Track IDs are reused after a deletion, so the file has to match too
-    current = profile.get("version") == PROFILE_VERSION and profile.get("source") == file_path.name
+    current = profile.get("version") == PROFILE_VERSION and profile.get("source") == (source or file_path.name)
     return profile if current else None
 
 
-def ensure_mix_profile(track_id: int, file_path: Path) -> dict[str, Any] | None:
+def ensure_mix_profile(track_id: int, file_path: Path, source: str | None = None) -> dict[str, Any] | None:
     """Return the track's profile, analyzing the file when there is none yet."""
-    profile = load_mix_profile(track_id, file_path)
+    profile = load_mix_profile(track_id, file_path, source)
     if profile or not file_path.is_file():
         return profile
     try:
@@ -279,9 +282,9 @@ def ensure_mix_profile(track_id: int, file_path: Path) -> dict[str, Any] | None:
         profile = profile_song(file_path, y, int(sr))
         # The audio is in memory now, which is the slow part of drawing it
         mono = y.mean(axis=0) if y.ndim == 2 else y
-        save_deck_waveform(track_id, file_path, build_deck_waveform(mono, int(sr)))
+        save_deck_waveform(track_id, file_path, build_deck_waveform(mono, int(sr)), source)
     except Exception:
         logger.exception("Could not build a mix profile for track %d", track_id)
         return None
-    save_mix_profile(track_id, file_path, profile)
+    save_mix_profile(track_id, file_path, profile, source)
     return profile
