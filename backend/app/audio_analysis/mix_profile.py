@@ -14,12 +14,13 @@ from typing import Any
 import librosa
 import numpy as np
 
+from app.audio_analysis.loudness import measure_loudness
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 # Bump when the analysis changes, so cached profiles are rebuilt
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2
 
 SAMPLE_RATE = 22050
 HOP = 128
@@ -33,6 +34,9 @@ FASTEST_BPM = 160.0
 SILENCE_DB = -45.0
 # Below this, relative to the song's usual level, the ending has faded away
 FADED_DB = -14.0
+# Above this, it is still going at full strength
+STRONG_DB = -6.0
+OPENING_SECONDS = 4.0
 
 
 def _onset_envelopes(y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -121,6 +125,8 @@ def build_mix_profile(y: np.ndarray, sr: int) -> dict[str, Any]:
         Dict containing:
             - bpm (float): Precise tempo of the whole song
             - duration, audible_start, music_end (float): Seconds
+            - strong_end (float): When the song last plays at full strength
+            - opening_db (float): Level of its first bars, relative to its usual level
             - head, tail (dict): bpm, downbeat time, and whether the beat is
               steady enough to blend on, near the start and the end
     """
@@ -137,15 +143,25 @@ def build_mix_profile(y: np.ndarray, sr: int) -> dict[str, Any]:
     audible = np.flatnonzero(level > max(usual + SILENCE_DB, -70.0))
     audible_start = float(audible[0] * rms_time) if len(audible) else 0.0
     window = max(1, int(1.5 / rms_time))
-    steady_level = np.convolve(level, np.ones(window) / window, "same")
+    # Repeating the outer values keeps the average honest at both ends of the file
+    edges = (window // 2, window - 1 - window // 2)
+    steady_level = np.convolve(np.pad(level, edges, mode="edge"), np.ones(window) / window, "valid")
     present = np.flatnonzero(steady_level > usual + FADED_DB)
     music_end = min(duration, float((present[-1] + 1) * rms_time)) if len(present) else duration
+    strong = np.flatnonzero(steady_level > usual + STRONG_DB)
+    strong_end = min(music_end, float((strong[-1] + 1) * rms_time)) if len(strong) else music_end
+
+    def opening_level(start: float) -> float:
+        first = int(start / rms_time)
+        return float(level[first : first + int(OPENING_SECONDS / rms_time)].mean() - usual)
 
     profile: dict[str, Any] = {
         "version": PROFILE_VERSION,
         "duration": round(duration, 3),
         "audible_start": round(audible_start, 3),
         "music_end": round(music_end, 3),
+        "strong_end": round(strong_end, 3),
+        "opening_db": round(opening_level(audible_start), 1),
     }
     unusable = {"bpm": 120.0, "downbeat": round(audible_start, 3), "clarity": 0.0, "steady": False}
     if duration < 20.0 or usual < -60.0:
@@ -199,7 +215,13 @@ def build_mix_profile(y: np.ndarray, sr: int) -> dict[str, Any]:
             "steady": clarity >= MIN_BEAT_CLARITY,
         }
     profile["bpm"] = round(tempo / 2 if halved else tempo, 1)
+    profile["opening_db"] = round(opening_level(profile["head"]["downbeat"]), 1)
     return profile
+
+
+def profile_song(file_path: Path, y: np.ndarray, sr: int) -> dict[str, Any]:
+    """Build the full profile of a file whose audio is already decoded."""
+    return {**build_mix_profile(y, sr), "loudness": measure_loudness(file_path)}
 
 
 def _profile_file(track_id: int) -> Path:
@@ -233,7 +255,7 @@ def ensure_mix_profile(track_id: int, file_path: Path) -> dict[str, Any] | None:
         return profile
     try:
         y, sr = librosa.load(str(file_path), sr=SAMPLE_RATE, mono=True)
-        profile = build_mix_profile(y, int(sr))
+        profile = profile_song(file_path, y, int(sr))
     except Exception:
         logger.exception("Could not build a mix profile for track %d", track_id)
         return None

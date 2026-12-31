@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     WAVEFORM_PATH: str = "../storage/waveforms"
     ANALYSIS_PATH: str = "../storage/analysis"
 
+    # Loudness songs are brought to for playback; most masters are louder than this
+    TARGET_LOUDNESS_LUFS: float = -12.0
+
     # File upload constraints
     MAX_FILE_SIZE_MB: int = 50
     ALLOWED_EXTENSIONS: list[str] = ["mp3", "wav", "flac"]

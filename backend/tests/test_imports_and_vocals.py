@@ -45,6 +45,8 @@ def profile(bpm=120.0, duration=200.0, steady=True) -> dict:
         "duration": duration,
         "audible_start": 0.0,
         "music_end": duration - 6.0,
+        "strong_end": duration - 7.0,
+        "opening_db": -3.0,
         "bpm": bpm,
         "head": {"bpm": bpm, "downbeat": 0.0, "steady": steady},
         "tail": {"bpm": bpm, "downbeat": duration - 60.0, "steady": steady},

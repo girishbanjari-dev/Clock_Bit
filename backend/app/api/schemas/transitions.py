@@ -44,6 +44,7 @@ class TransitionPlanResponse(BaseModel):
     rating: str
     scores: TransitionScoreBreakdown
     transition_type: str
+    fade_shape: str = "blend"
     eq_strategy: str
     duration: float
     outgoing_start_cue: float
@@ -56,6 +57,8 @@ class TransitionPlanResponse(BaseModel):
     camelot_outgoing: str
     camelot_incoming: str
     eq_automation: list[dict[str, Any]]
+    filter_automation: list[dict[str, float]] = []
+    echo: dict[str, float] | None = None
     recommendations: list[str]
 
 

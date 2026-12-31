@@ -25,6 +25,7 @@ import {
   getTransitionHistory,
   getSmartShuffleOrder,
   getTrackLyrics,
+  getTrackTrim,
 } from '../services/api';
 
 type DeckId = 'A' | 'B';
@@ -100,6 +101,7 @@ interface PlayerState extends Preferences {
   setBassManagement: (v: boolean) => void;
   setVocalProtection: (v: boolean) => void;
   setBeatMatching: (v: boolean) => void;
+  setEvenLoudness: (v: boolean) => void;
   /** Set a fixed blend length, or 'auto' to fit each pair of songs. */
   setTransitionDuration: (d: number | 'auto') => void;
   setMixingStyle: (style: MixingStyle) => void;
@@ -156,6 +158,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   let recommendationRequest: { trackId: number; done: Promise<void> } | null = null;
   let lyricsToken = 0;
   let consecutiveFailures = 0;
+  const trims = new Map<number, number>();
   const lyricsRequests = new Map<number, Promise<LyricsResponse>>();
   /** Songs whose lyrics the server already has, or knows not to exist. */
   const lyricsLookedUp = new Set<number>();
@@ -163,9 +166,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   const patchDeck = (id: DeckId, patch: Partial<DeckState>) =>
     set((s) => (id === 'A' ? { deckA: { ...s.deckA, ...patch } } : { deckB: { ...s.deckB, ...patch } }));
 
+  /** Bring a deck's song to the common loudness. */
+  const levelDeck = async (id: DeckId, track: Track) => {
+    let trim = trims.get(track.id);
+    if (trim === undefined && get().evenLoudness) {
+      try {
+        trim = await getTrackTrim(track.id);
+        trims.set(track.id, trim);
+      } catch (err) {
+        console.warn('Loudness is unavailable, so the song plays as it is:', err);
+      }
+    }
+    const deck = audioEngine.getDeck(id);
+    // The deck may have been given another song in the meantime
+    if (deck.currentTrack?.id !== track.id) return;
+    deck.setTrim(get().evenLoudness ? (trim ?? 0) : 0);
+  };
+
   const loadDeck = async (id: DeckId, track: Track) => {
     patchDeck(id, { track, currentTime: 0, duration: track.duration ?? 0, playbackRate: 1.0 });
     await audioEngine.getDeck(id).loadTrack(track);
+    void levelDeck(id, track);
   };
 
   const remember = (track: Track) =>
@@ -302,7 +323,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       duration: track.duration ?? 0,
       playbackRate: 1.0,
     });
-    const started = await audioEngine.loadAndPlay(track);
+    const starting = audioEngine.loadAndPlay(track);
+    void levelDeck(get().activeDeckId, track);
+    const started = await starting;
     if (token !== playToken) return;
     if (!started) set({ isPlaying: false });
 
@@ -384,7 +407,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     const plan = state.transitionPlan;
     const trigger = plan
-      ? plan.outgoing_start_cue - (plan.beat_matched ? LOCK_SECONDS : 0)
+      ? plan.outgoing_start_cue - (plan.beat_matched || plan.echo ? LOCK_SECONDS : 0)
       : Math.max(5, duration - state.transitionDuration - 0.5);
     if (time >= trigger) void state.startTransition();
   });
@@ -736,7 +759,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             to_track_id: plan.to_track_id,
             transition_score: plan.overall_score,
             transition_duration: Math.round(blend.duration * 10) / 10,
-            transition_type: blend.sync ? 'beat_match' : 'soft_fade',
+            transition_type: blend.sync ? plan.transition_type : 'soft_fade',
           });
           await get().fetchTransitionHistory();
         } catch (err) {
@@ -810,6 +833,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     setBassManagement: (bassManagement) => setPreference({ bassManagement }, true),
     setVocalProtection: (vocalProtection) => setPreference({ vocalProtection }, true),
+    setEvenLoudness: (evenLoudness) => {
+      setPreference({ evenLoudness });
+      const { deckA, deckB } = get();
+      if (deckA.track) void levelDeck('A', deckA.track);
+      if (deckB.track) void levelDeck('B', deckB.track);
+    },
     setBeatMatching: (beatMatching) => setPreference({ beatMatching }, true),
     setTransitionDuration: (d) =>
       setPreference(d === 'auto' ? { autoDuration: true } : { autoDuration: false, transitionDuration: d }, true),

@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 from app.database.models import Track, TrackAnalysis, AnalysisStatus
 from app.audio_analysis.analyzer import analyze_track_audio
 from app.audio_analysis.gate import heavy_audio_work
-from app.mixing.automix import build_eq_automation, describe_blend, describe_vocals, plan_blend
+from app.mixing.automix import (
+    build_eq_automation,
+    build_filter_automation,
+    describe_blend,
+    describe_vocals,
+    plan_blend,
+)
 from app.mixing.bpm_matcher import calculate_bpm_compatibility
 from app.mixing.harmonic_matcher import calculate_harmonic_compatibility
 from app.mixing.phrase_aligner import align_phrases
@@ -225,6 +231,8 @@ def plan_transition(
     else:
         duration = phrase_res["transition_duration"]
         blend = {
+            "type": "soft_fade",
+            "shape": "blend",
             "beat_matched": False,
             "beats": None,
             "outgoing_bpm": None,
@@ -241,8 +249,12 @@ def plan_transition(
     may_clash = shared_vocals > 0 if shared_vocals is not None else vocal_res["vocal_clash_risk"] != "LOW"
     duck_vocals = vocal_protection and may_clash
     eq_automation = build_eq_automation(blend, bass_management, duck_vocals)
-    transition_type = "beat_match" if blend["beat_matched"] else "soft_fade"
-    eq_strategy = "Bass swaps from one song to the other halfway" if bass_management else "Gentle mid and treble blend"
+    if blend["type"] == "echo":
+        eq_strategy = "No overlap, so both songs keep their full sound"
+    elif bass_management:
+        eq_strategy = "Only one song carries the bass at a time"
+    else:
+        eq_strategy = "Gentle mid and treble blend"
 
     # 9. Recommendations / DJ Tips
     recommendations = [
@@ -266,7 +278,8 @@ def plan_transition(
         "overall_score": score_res["overall_score"],
         "rating": score_res["rating"],
         "scores": score_res["breakdown"],
-        "transition_type": transition_type,
+        "transition_type": blend["type"],
+        "fade_shape": blend["shape"],
         "eq_strategy": eq_strategy,
         "duration": round(blend["duration"], 3),
         "outgoing_start_cue": round(blend["outgoing_start_cue"], 3),
@@ -279,5 +292,7 @@ def plan_transition(
         "camelot_outgoing": harmonic_res["camelot_1"],
         "camelot_incoming": harmonic_res["camelot_2"],
         "eq_automation": eq_automation,
+        "filter_automation": build_filter_automation(blend),
+        "echo": blend.get("echo"),
         "recommendations": recommendations,
     }

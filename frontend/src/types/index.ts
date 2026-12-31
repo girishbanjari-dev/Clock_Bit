@@ -129,6 +129,14 @@ export interface EQAutomationPoint {
   deck_b: EQDeckSettings;
 }
 
+export interface FilterAutomationPoint {
+  time_offset: number;
+  deck_a: number;
+  deck_b: number;
+}
+
+export type TransitionType = 'bass_swap' | 'filter' | 'breakdown' | 'echo' | 'soft_fade';
+
 export interface TransitionPlan {
   from_track_id: number;
   from_track_title: string;
@@ -139,7 +147,8 @@ export interface TransitionPlan {
   overall_score: number;
   rating: 'EXCELLENT' | 'GREAT' | 'GOOD' | 'FAIR' | 'POOR';
   scores: TransitionScoreBreakdown;
-  transition_type: string;
+  transition_type: TransitionType;
+  fade_shape: 'blend' | 'overlay' | 'cut';
   eq_strategy: string;
   duration: number;
   outgoing_start_cue: number;
@@ -153,6 +162,8 @@ export interface TransitionPlan {
   camelot_outgoing: string;
   camelot_incoming: string;
   eq_automation: EQAutomationPoint[];
+  filter_automation: FilterAutomationPoint[];
+  echo?: { delay: number; lead: number } | null;
   recommendations: string[];
 }
 

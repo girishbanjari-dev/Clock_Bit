@@ -9,11 +9,15 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.audio_analysis.loudness import measure_loudness, trim_for
+from app.audio_analysis.mix_profile import load_mix_profile
+from app.config import settings
 from app.database.connection import get_db
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.api.schemas.tracks import (
     TrackDeleteResponse,
     TrackImportResponse,
+    TrackLevelsResponse,
     TrackListResponse,
     TrackResponse,
 )
@@ -197,6 +201,35 @@ def get_track(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
     return build_track_response(track)
+
+
+@router.get("/{track_id}/levels", response_model=TrackLevelsResponse)
+def get_track_levels(track_id: int, db: Session = Depends(get_db)) -> TrackLevelsResponse:
+    """Get a track's loudness and the playback gain that evens it out.
+
+    Uses the cached mix profile, or measures the file directly when there is none
+    yet: that takes about a second and little memory.
+    """
+    track = db.query(Track).filter(Track.id == track_id).first()
+    if not track:
+        raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
+
+    audio_path = Path(track.file_path)
+    profile = load_mix_profile(track_id, audio_path)
+    if profile:
+        loudness = profile["loudness"]
+    else:
+        try:
+            loudness = measure_loudness(audio_path)
+        except (OSError, RuntimeError) as exc:
+            logger.warning("Could not measure the loudness of track %d: %s", track_id, exc)
+            loudness = {"lufs": None, "peak_db": None}
+    return TrackLevelsResponse(
+        track_id=track_id,
+        loudness_lufs=loudness["lufs"],
+        peak_db=loudness["peak_db"],
+        trim_db=trim_for(loudness, settings.TARGET_LOUDNESS_LUFS),
+    )
 
 
 @router.get("/{track_id}/stream")

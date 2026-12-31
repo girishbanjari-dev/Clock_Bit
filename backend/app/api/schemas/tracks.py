@@ -55,6 +55,15 @@ class TrackImportResponse(BaseModel):
     track: TrackResponse
 
 
+class TrackLevelsResponse(BaseModel):
+    """How loud a track is, and the gain that evens it out with the others."""
+
+    track_id: int
+    loudness_lufs: float | None
+    peak_db: float | None
+    trim_db: float
+
+
 class TrackDeleteResponse(BaseModel):
     """Response after deleting a track."""
 

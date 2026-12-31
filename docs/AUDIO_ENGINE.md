@@ -12,28 +12,39 @@ The AutoMix AI playback architecture centers on a browser-based dual-deck Web Au
 - **Deck B**: Staged incoming deck; preloaded, beat-aligned, and ready for transition.
 
 ```
-       [ Deck A Source ] ──> [ 3-Band EQ A ] ──> [ Gain Node A ] ──┐
-                                                                    ├──> [ Master Gain ] ──> [ Destination ]
-       [ Deck B Source ] ──> [ 3-Band EQ B ] ──> [ Gain Node B ] ──┘
+[ Deck Source ] ─> [ 3-Band EQ ] ─> [ High-pass ] ─> [ Loudness Trim ] ─> [ Crossfader ] ─┐
+                                                            └─> [ Echo ] ─────────────────┤
+[ other deck, the same ] ─────────────────────────────────────────────────────────────────┤
+                                                                                          v
+                                              [ Master Volume ] ─> [ Peak Limiter ] ─> output
 ```
+
+- **Loudness trim**: each song is brought to `TARGET_LOUDNESS_LUFS` (-12 by default), measured after ITU-R BS.1770. Quiet songs are only turned up as far as their peaks allow. Listeners can turn this off with *Even loudness*.
+- **Peak limiter**: an AudioWorklet with 5 ms of look-ahead keeps every sample at or below -1 dBFS. A `DynamicsCompressorNode` stands in until it has loaded, or where worklets are unavailable (they need HTTPS or localhost); it does not guarantee the ceiling.
+- **Echo**: bypasses the crossfader, so it rings on after its deck has been cut.
 
 ---
 
-## 2. Transition Mechanics (Phase 5)
+## 2. Transitions
 
-### Equal-Power Crossfade Model
-To maintain consistent perceived loudness throughout a mix:
+The backend analyzes each song once (`mix_profile.py`): precise tempo and bar lines at both ends, where it starts, calms down and ends, and how loud it is. `automix.py` then picks a transition for each pair:
 
-$$\text{Outgoing Gain}(t) = \cos\left(\frac{\pi t}{2T}\right)$$
-$$\text{Incoming Gain}(t) = \sin\left(\frac{\pi t}{2T}\right)$$
+| Type | Used when | What happens |
+|---|---|---|
+| `breakdown` | The song ends with 5 s or more of quieter music | The next song builds up underneath it |
+| `bass_swap` | Both beats are steady, tempos within 16% | Beats lock while the tempo glides across; the bassline changes hands once |
+| `filter` | As above, but the keys clash | High-pass sweeps thin out each song in turn |
+| `echo` | Tempos don't match, and the next song opens strongly | The song stops on a bar line and echoes away |
+| `soft_fade` | Anything else | A short fade |
 
-Where:
-- $t$: Elapsed transition time
-- $T$: Total transition duration (5–30 seconds)
+Songs that open quietly are laid over the outgoing song, which stays up longer (`overlay`). When synced lyrics are saved for a song, the start and length are chosen to avoid singing.
 
-### Frequency-Aware & Bass Management (Phase 6)
-- **Bass Swap**: Drop outgoing low-shelf gain right before incoming bass kicks in on the phrase drop to prevent low-end phase muddiness.
-- **Vocal Protection**: Lower the mid-band of the incoming track if overlapping active vocal sections are detected.
+### Beat lock
+Audio elements start and seek with an unpredictable delay, so the incoming song starts silently, is moved into place by seeking, and is then steered with speed changes of at most 2.5%.
+
+### Known limits
+- Bar lines are estimated, and can be off by a beat in some songs.
+- Songs without synced lyrics are mixed without knowing where the singing is.
 
 ---
 

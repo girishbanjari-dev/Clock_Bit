@@ -6,13 +6,18 @@
  */
 
 import type { Track } from '../types';
+import { DeckEffects } from './DeckEffects';
 import { EQProcessor } from './EQProcessor';
+
+const TRIM_GLIDE_SECONDS = 0.3;
 
 export class AudioDeck {
   public id: 'A' | 'B';
   public audio: HTMLAudioElement;
   public eq: EQProcessor;
-  public deckGain: GainNode;
+  public effects: DeckEffects;
+  /** Evens out how loud songs are. */
+  public trimGain: GainNode;
   private context: AudioContext;
 
   private _currentTrack: Track | null = null;
@@ -44,19 +49,21 @@ export class AudioDeck {
     // 2. Create 3-Band EQ Processor
     this.eq = new EQProcessor(this.context);
 
-    // 3. Create Deck Output Gain
-    this.deckGain = this.context.createGain();
-    this.deckGain.gain.value = 1.0;
+    // 3. Create Filter & Echo, and the loudness trim
+    this.effects = new DeckEffects(this.context);
+    this.trimGain = this.context.createGain();
 
-    // Connect chain: Source -> EQ (low->mid->high) -> DeckGain
+    // Connect chain: Source -> EQ (low->mid->high) -> Filter -> Trim (-> Echo)
     source.connect(this.eq.inputNode);
-    this.eq.outputNode.connect(this.deckGain);
+    this.eq.outputNode.connect(this.effects.input);
+    this.effects.input.connect(this.trimGain);
+    this.trimGain.connect(this.effects.echoInput);
 
     this.setupListeners();
   }
 
   public get outputNode(): AudioNode {
-    return this.deckGain;
+    return this.trimGain;
   }
 
   public get currentTrack(): Track | null {
@@ -241,6 +248,17 @@ export class AudioDeck {
     if (!this._currentTrack || !this._currentTrack.bpm || targetBpm <= 0) return;
     const ratio = targetBpm / this._currentTrack.bpm;
     this.setPlaybackRate(ratio);
+  }
+
+  /** Set the loudness trim, gliding there if the song is already audible. */
+  public setTrim(gainDb: number): void {
+    const { gain } = this.trimGain;
+    const target = 10 ** (gainDb / 20);
+    const now = this.context.currentTime;
+    gain.cancelScheduledValues(0);
+    const audible = this._isPlaying && this.audio.currentTime > 0.1;
+    if (audible) gain.setTargetAtTime(target, now, TRIM_GLIDE_SECONDS);
+    else gain.setValueAtTime(target, now);
   }
 
   public setVolume(volume: number): void {

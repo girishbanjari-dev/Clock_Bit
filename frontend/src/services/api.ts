@@ -199,6 +199,12 @@ export async function getSmartShuffleOrder(
 
 // ── Lyrics ───────────────────────────────────────────────────────────────────
 
+/** Gain in dB that makes a song as loud as the others. */
+export async function getTrackTrim(trackId: number): Promise<number> {
+  const { data } = await api.get<{ trim_db: number }>(`/tracks/${trackId}/levels`);
+  return data.trim_db;
+}
+
 export async function getTrackLyrics(trackId: number, forceRefresh = false): Promise<LyricsResponse> {
   const { data } = await api.get<LyricsResponse>(`/lyrics/track/${trackId}`, {
     params: { force_refresh: forceRefresh },

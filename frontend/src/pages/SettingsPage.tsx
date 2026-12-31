@@ -18,7 +18,7 @@ const STYLES = [
 ] as const;
 
 const CURVES = [
-  { value: 'equal-power', label: 'Even loudness' },
+  { value: 'equal-power', label: 'Equal power' },
   { value: 'linear', label: 'Linear' },
 ] as const;
 
@@ -82,6 +82,7 @@ export function SettingsPage() {
   const bassManagement = usePlayerStore((s) => s.bassManagement);
   const vocalProtection = usePlayerStore((s) => s.vocalProtection);
   const beatMatching = usePlayerStore((s) => s.beatMatching);
+  const evenLoudness = usePlayerStore((s) => s.evenLoudness);
   const player = usePlayerStore.getState();
 
   return (
@@ -171,6 +172,12 @@ export function SettingsPage() {
 
       <Section title="Mixing">
         <div className="space-y-5">
+          <Toggle
+            title="Even loudness"
+            desc="Turns loud songs down, so none jumps out. Playback is a little quieter overall."
+            checked={evenLoudness}
+            onChange={player.setEvenLoudness}
+          />
           <Toggle
             title="Bass swap"
             desc="Only one song's bass plays at a time, so blends stay clean."

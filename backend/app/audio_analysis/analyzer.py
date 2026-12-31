@@ -18,7 +18,7 @@ from app.audio_analysis.beat_detector import detect_beats
 from app.audio_analysis.key_detector import detect_key
 from app.audio_analysis.energy_analyzer import analyze_energy
 from app.audio_analysis.waveform_generator import generate_waveform_peaks
-from app.audio_analysis.mix_profile import build_mix_profile, save_mix_profile
+from app.audio_analysis.mix_profile import profile_song, save_mix_profile
 from app.audio_analysis.vocal_detector import detect_vocal_activity
 from app.audio_analysis.phrase_classifier import classify_structure
 
@@ -52,7 +52,7 @@ def analyze_track_audio(file_path: Path, track_id: int) -> dict[str, Any]:
     onset_env = librosa.onset.onset_strength(y=y, sr=sr)
 
     # 3. Engine 1: Beat grid for AutoMix, whose tempo is more precise than the tracker's
-    mix_profile = build_mix_profile(y, int(sr))
+    mix_profile = profile_song(file_path, y, int(sr))
     save_mix_profile(track_id, file_path, mix_profile)
     bpm = mix_profile["bpm"] or detect_bpm(y=y, sr=sr, onset_envelope=onset_env)
 

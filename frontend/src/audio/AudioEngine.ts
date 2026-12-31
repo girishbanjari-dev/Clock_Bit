@@ -8,6 +8,7 @@
 import type { Track } from '../types';
 import { AudioDeck } from './AudioDeck';
 import { CrossfadeEngine } from './CrossfadeEngine';
+import limiterUrl from './limiter.worklet.js?url&no-inline';
 import { BeatSynchronizer, type TransitionRequest } from './BeatSynchronizer';
 
 export class AudioEngine {
@@ -15,7 +16,7 @@ export class AudioEngine {
 
   public audioContext: AudioContext;
   public masterGain: GainNode;
-  public masterLimiter: DynamicsCompressorNode;
+  public masterLimiter: AudioNode;
   public analyser: AnalyserNode;
 
   public deckA: AudioDeck;
@@ -46,13 +47,14 @@ export class AudioEngine {
     this.masterGain = this.audioContext.createGain();
     this.masterGain.gain.value = this._masterVolume;
 
-    // Master Peak Limiter: transparent anti-clipping protection
-    this.masterLimiter = this.audioContext.createDynamicsCompressor();
-    this.masterLimiter.threshold.setValueAtTime(-0.5, this.audioContext.currentTime);
-    this.masterLimiter.knee.setValueAtTime(0, this.audioContext.currentTime);
-    this.masterLimiter.ratio.setValueAtTime(20, this.audioContext.currentTime);
-    this.masterLimiter.attack.setValueAtTime(0.003, this.audioContext.currentTime);
-    this.masterLimiter.release.setValueAtTime(0.05, this.audioContext.currentTime);
+    // Stands in until the real limiter has loaded, or where worklets are unavailable
+    this.masterLimiter = new DynamicsCompressorNode(this.audioContext, {
+      threshold: -3,
+      knee: 0,
+      ratio: 20,
+      attack: 0.001,
+      release: 0.1,
+    });
 
     this.analyser = this.audioContext.createAnalyser();
     this.analyser.fftSize = 256;
@@ -74,12 +76,16 @@ export class AudioEngine {
 
     this.deckA.outputNode.connect(this.crossfadeGainA);
     this.deckB.outputNode.connect(this.crossfadeGainB);
+    // Echoes ring on after their deck has been faded out
+    this.deckA.effects.echoOutput.connect(this.masterGain);
+    this.deckB.effects.echoOutput.connect(this.masterGain);
 
     // Initialize Crossfader and Beat Synchronizer
     this.crossfader = new CrossfadeEngine(this.crossfadeGainA, this.crossfadeGainB, this.audioContext);
     this.synchronizer = new BeatSynchronizer(this.deckA, this.deckB, this.crossfader);
 
     this.setupDeckSync();
+    void this.installLimiter();
   }
 
   public static getInstance(): AudioEngine {
@@ -87,6 +93,20 @@ export class AudioEngine {
       AudioEngine.instance = new AudioEngine();
     }
     return AudioEngine.instance;
+  }
+
+  private async installLimiter(): Promise<void> {
+    try {
+      await this.audioContext.audioWorklet.addModule(limiterUrl);
+      const limiter = new AudioWorkletNode(this.audioContext, 'peak-limiter', { outputChannelCount: [2] });
+      limiter.connect(this.analyser);
+      this.masterGain.connect(limiter);
+      this.masterGain.disconnect(this.masterLimiter);
+      this.masterLimiter.disconnect();
+      this.masterLimiter = limiter;
+    } catch (err) {
+      console.warn('Peak limiter unavailable, using a compressor instead:', err);
+    }
   }
 
   private setupDeckSync(): void {

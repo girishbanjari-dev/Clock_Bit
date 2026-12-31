@@ -20,6 +20,7 @@ Testing is split across frontend unit/integration testing, Web Audio engine veri
 | `test_production_hardening.py` | Production Hardening | Path traversal storage guards, extension security, equal-power energy conservation ($\cos^2 + \sin^2 = 1$), extreme BPM handling |
 | `test_automix.py` | AutoMix | Beat grid accuracy, blend planning, bass swap, mix profile cache |
 | `test_imports_and_vocals.py` | Imports & Vocals | One analysis at a time, simultaneous duplicate uploads, restart recovery, storage containment, mixing around the singing |
+| `test_transition_types.py` | Loudness & Transitions | BS.1770 reference tone, loudness trim, choice of transition type, quiet intros and endings |
 | `test_regressions.py` | Fixed Bugs | Recommendations, smart shuffle, lyrics caching and overrides, playlist counts, interrupted analysis |
 
 `conftest.py` points every test at temporary storage, so running the suite never touches your real library.
@@ -38,9 +39,10 @@ pytest -v
 
 ## Frontend Testing & Verification
 
+- **Audio Tests**: `npm test` runs the peak limiter and blend fitting tests in `frontend/tests/` with Node's built-in runner (Node 22.18 or newer).
 - **TypeScript Typechecking**: `tsc -b` for strict type enforcement across all stores, audio engines, and UI components.
 - **Production Bundling**: `vite build` for asset compression, tree-shaking, and CSS compilation.
 - **Audio Engine Safety**:
-  - `DynamicsCompressorNode` brickwall peak limiter prevents digital clipping ($\gt 0\text{ dBFS}$) during dual-deck crossfades.
+  - A look-ahead peak limiter keeps the output at or below -1 dBFS.
   - Trigonometric equal-power crossfader preserves constant perceived acoustic power across the entire transition sweep.
   - Seamless fallback to linear crossfade or direct cut on audio interruption.

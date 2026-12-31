@@ -12,6 +12,8 @@ export interface Preferences {
   bassManagement: boolean;
   vocalProtection: boolean;
   beatMatching: boolean;
+  /** Play every song at a similar loudness. */
+  evenLoudness: boolean;
   mixingStyle: MixingStyle;
   crossfadeCurve: CrossfadeCurve;
 }
@@ -27,6 +29,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   bassManagement: true,
   vocalProtection: true,
   beatMatching: true,
+  evenLoudness: true,
   mixingStyle: 'balanced',
   crossfadeCurve: 'equal-power',
 };

@@ -13,6 +13,13 @@
  */
 
 export type CrossfadeCurve = 'equal-power' | 'linear';
+/**
+ * How the volumes move during an automated fade:
+ * - blend: both together, at constant loudness
+ * - overlay: a quiet intro comes up early, and the outgoing song holds on longer
+ * - cut: the songs swap at once, with edges just soft enough not to click
+ */
+export type FadeShape = 'blend' | 'overlay' | 'cut';
 
 interface ActiveFade {
   timer: number;
@@ -23,6 +30,13 @@ interface ActiveFade {
 
 const CURVE_POINTS = 128;
 const PROGRESS_INTERVAL_MS = 50;
+const CUT_SECONDS = 0.03;
+/** Parts of an overlay in which the incoming song rises and the outgoing one falls. */
+const OVERLAY_RISE = [0.08, 0.4] as const;
+const OVERLAY_FALL = [0.5, 1] as const;
+
+const portion = (t: number, [from, to]: readonly [number, number]) =>
+  Math.min(1, Math.max(0, (t - from) / (to - from)));
 
 function easeInOut(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -86,7 +100,8 @@ export class CrossfadeEngine {
     targetPosition: number,
     durationSeconds: number,
     onProgress?: (pos: number, progress: number) => void,
-    onComplete?: () => void
+    onComplete?: () => void,
+    shape: FadeShape = 'blend'
   ): void {
     this.cancelAnimation();
 
@@ -94,18 +109,26 @@ export class CrossfadeEngine {
     const target = Math.max(-1.0, Math.min(1.0, targetPosition));
     const duration = Math.max(0.05, durationSeconds);
     const startTime = this.context.currentTime;
-    const positionAt = (t: number) => startPos + (target - startPos) * easeInOut(t);
+    const positionAt = (t: number) =>
+      startPos + (target - startPos) * (shape === 'cut' ? Math.min(1, (t * duration) / CUT_SECONDS) : easeInOut(t));
 
+    const curveLength = shape === 'cut' ? Math.min(CUT_SECONDS, duration) : duration;
     const curveA = new Float32Array(CURVE_POINTS);
     const curveB = new Float32Array(CURVE_POINTS);
     for (let i = 0; i < CURVE_POINTS; i++) {
-      const { gainA, gainB } = this.calculateGains(positionAt(i / (CURVE_POINTS - 1)));
+      const progress = ((i / (CURVE_POINTS - 1)) * curveLength) / duration;
+      let { gainA, gainB } = this.calculateGains(positionAt(progress));
+      if (shape === 'overlay') {
+        const rising = Math.sin((Math.PI / 2) * portion(progress, OVERLAY_RISE));
+        const falling = Math.cos((Math.PI / 2) * portion(progress, OVERLAY_FALL));
+        [gainA, gainB] = target > 0 ? [falling, rising] : [rising, falling];
+      }
       curveA[i] = gainA;
       curveB[i] = gainB;
     }
     this.clearGainAutomation();
-    this.gainNodeA.gain.setValueCurveAtTime(curveA, startTime, duration);
-    this.gainNodeB.gain.setValueCurveAtTime(curveB, startTime, duration);
+    this.gainNodeA.gain.setValueCurveAtTime(curveA, startTime, curveLength);
+    this.gainNodeB.gain.setValueCurveAtTime(curveB, startTime, curveLength);
 
     const timer = window.setInterval(() => {
       const progress = Math.min(1.0, (this.context.currentTime - startTime) / duration);
