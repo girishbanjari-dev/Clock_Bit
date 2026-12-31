@@ -6,8 +6,8 @@ import would analyze dozens of songs at once and leave no thread to serve the ap
 
 import json
 import logging
-import queue
 import threading
+from collections import deque
 
 from app.audio_analysis.analyzer import analyze_track_audio
 from app.audio_analysis.gate import heavy_audio_work
@@ -18,46 +18,71 @@ from app.services.track_service import delete_track_caches
 
 logger = logging.getLogger(__name__)
 
-_waiting: "queue.Queue[int]" = queue.Queue()
-_queued: set[int] = set()
-_state = threading.Lock()
+_waiting: deque[int] = deque()
+_running: int | None = None
+_changed = threading.Condition()
 _worker: threading.Thread | None = None
 
 
 def submit(track_id: int) -> None:
     """Queue a track for analysis, unless it is already waiting."""
     global _worker
-    with _state:
-        if track_id in _queued:
+    with _changed:
+        if track_id in _waiting:
             return
-        _queued.add(track_id)
-        _waiting.put(track_id)
+        _waiting.append(track_id)
         if _worker is None:
             _worker = threading.Thread(target=_work, name="track-analysis", daemon=True)
             _worker.start()
+        _changed.notify_all()
+
+
+def move_to_front(track_ids: list[int]) -> None:
+    """Analyze these tracks next, in this order. Those that are not waiting are ignored."""
+    with _changed:
+        for track_id in reversed(track_ids):
+            if track_id in _waiting:
+                _waiting.remove(track_id)
+                _waiting.appendleft(track_id)
+
+
+def finish_first(track_id: int, timeout: float) -> bool:
+    """Have a track analyzed before all others, and wait for it.
+
+    Returns:
+        False if it was not done in time.
+    """
+    move_to_front([track_id])
+    with _changed:
+        return _changed.wait_for(lambda: track_id != _running and track_id not in _waiting, timeout)
 
 
 def songs_left() -> int:
     """How many songs are waiting or being analyzed."""
-    return _waiting.unfinished_tasks
+    with _changed:
+        return len(_waiting) + (_running is not None)
 
 
 def wait_until_idle() -> None:
     """Block until every queued analysis has finished."""
-    _waiting.join()
+    with _changed:
+        _changed.wait_for(lambda: not _waiting and _running is None)
 
 
 def _work() -> None:
+    global _running
     while True:
-        track_id = _waiting.get()
-        with _state:
-            _queued.discard(track_id)
+        with _changed:
+            _changed.wait_for(lambda: bool(_waiting))
+            _running = track_id = _waiting.popleft()
         try:
             analyze_track(track_id)
         except Exception:
             logger.exception("Analysis worker failed on track %d", track_id)
         finally:
-            _waiting.task_done()
+            with _changed:
+                _running = None
+                _changed.notify_all()
 
 
 def analyze_track(track_id: int) -> None:

@@ -8,6 +8,7 @@ beats and bars fall near its start and its end.
 
 import json
 import logging
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,10 @@ from app.audio_analysis.vocal_detector import detect_vocal_activity
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+# Steps of one song's analysis that run side by side. They share the decoded song, so
+# this takes far less memory than several songs at once; more than three gain nothing
+STEPS_AT_ONCE = 3
 
 # Bump when the analysis changes, so cached profiles are rebuilt
 PROFILE_VERSION = 3
@@ -223,23 +228,30 @@ def build_mix_profile(y: np.ndarray, sr: int) -> dict[str, Any]:
     return profile
 
 
-def profile_song(file_path: Path, y: np.ndarray, sr: int) -> dict[str, Any]:
+def profile_song(
+    y: np.ndarray, sr: int, steps: Executor, loudness: Future, onset_envelope: Future
+) -> dict[str, Any]:
     """Build the full profile of a file whose audio is already decoded.
 
     Args:
-        file_path: The audio file, whose loudness is measured at full quality.
         y: Its samples, mono or as (channels, samples).
         sr: Sample rate of ``y``.
+        steps: Where the parts of the analysis run.
+        loudness: The loudness of the file, which is measured at full quality.
+        onset_envelope: The onset strength of the song. It has to be submitted to
+            ``steps`` before this is called, as one of the steps waits for it.
     """
     mono = y.mean(axis=0) if y.ndim == 2 else y
-    profile = build_mix_profile(mono, sr)
-    vocals = detect_vocal_activity(y[:2] if y.ndim == 2 else y, sr)
+    tempo = steps.submit(build_mix_profile, mono, sr)
+    singing = steps.submit(detect_vocal_activity, y[:2] if y.ndim == 2 else y, sr)
+    energy = steps.submit(lambda: analyze_energy(mono, sr, onset_envelope.result()))
+    profile, vocals = tempo.result(), singing.result()
     # The end of a song counts most for mixing, so its bar lines are used
     grid = profile["tail"]
     return {
         **profile,
-        "loudness": measure_loudness(file_path),
-        "energy": analyze_energy(y=mono, sr=sr),
+        "loudness": loudness.result(),
+        "energy": energy.result(),
         "vocal_activity": vocals,
         "structure": classify_structure(mono, sr, grid["bpm"], grid["downbeat"], vocals["vocal_segments"]),
     }
@@ -278,10 +290,13 @@ def ensure_mix_profile(track_id: int, file_path: Path, source: str | None = None
     if profile or not file_path.is_file():
         return profile
     try:
-        y, sr = librosa.load(str(file_path), sr=SAMPLE_RATE, mono=False)
-        profile = profile_song(file_path, y, int(sr))
-        # The audio is in memory now, which is the slow part of drawing it
-        mono = y.mean(axis=0) if y.ndim == 2 else y
+        with ThreadPoolExecutor(STEPS_AT_ONCE) as steps:
+            loudness = steps.submit(measure_loudness, file_path)
+            y, sr = librosa.load(str(file_path), sr=SAMPLE_RATE, mono=False)
+            # The audio is in memory now, which is the slow part of drawing it
+            mono = y.mean(axis=0) if y.ndim == 2 else y
+            onset_envelope = steps.submit(librosa.onset.onset_strength, y=mono, sr=sr)
+            profile = profile_song(y, int(sr), steps, loudness, onset_envelope)
         save_deck_waveform(track_id, file_path, build_deck_waveform(mono, int(sr)), source)
     except Exception:
         logger.exception("Could not build a mix profile for track %d", track_id)

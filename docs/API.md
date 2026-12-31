@@ -116,6 +116,9 @@ Delete a playlist.
 ### `POST /api/tracks/{id}/analyze`
 Queue acoustic analysis (BPM, beat grid, musical key, energy profiles, phrase structure, vocal activity) for a track.
 
+### `POST /api/tracks/analyze-first`
+Move songs to the front of the analysis queue: `{"track_ids": [3, 7]}`, the most urgent one first. The app sends what plays now and the next five songs.
+
 ### `GET /api/tracks/{id}/analysis`
 Get full acoustic intelligence analysis results for a track.
 

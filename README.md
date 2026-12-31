@@ -46,7 +46,7 @@ cd backend; .\.venv\Scripts\python -m uvicorn app.main:app --port 8000
 cd frontend; npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) and add the folder with your MP3, WAV or FLAC files. Songs can be played at once; mixing gets better when their analysis is done, which takes up to about ten seconds per song.
+Open [http://localhost:5173](http://localhost:5173) and add the folder with your MP3, WAV or FLAC files. Songs can be played at once; mixing gets better when their analysis is done, which takes a few seconds per song. The songs you play and those up next are analyzed first.
 
 **Updating**: stop the backend before starting the new version. The database is backed up and upgraded on the next start.
 

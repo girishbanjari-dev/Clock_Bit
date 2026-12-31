@@ -19,6 +19,7 @@ from app.database.connection import SessionLocal, engine
 from app.database.migrations import MIGRATIONS, MigrationError, migrate
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.main import app
+from app.services import analysis_queue
 from app.mixing.shortlist import SongIndex, closest
 from app.mixing.smart_shuffle import optimize_smart_shuffle
 from app.single_instance import claim_library
@@ -220,6 +221,7 @@ def test_matches_are_found_quickly_in_a_big_library(big_library):
 
 
 def test_status_is_quiet_when_nothing_runs():
+    analysis_queue.wait_until_idle()  # Songs that other tests have imported
     assert client.get("/api/status").json() == {
         "analyzing": 0,
         "scanning": None,

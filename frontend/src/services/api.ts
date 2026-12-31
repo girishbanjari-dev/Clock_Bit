@@ -159,6 +159,11 @@ export async function analyzeTrack(id: number): Promise<{ message: string }> {
   return data;
 }
 
+/** Have songs that are about to be played analyzed before the others. */
+export async function analyzeFirst(trackIds: number[]): Promise<void> {
+  await api.post('/tracks/analyze-first', { track_ids: trackIds });
+}
+
 export async function getWaveform(trackId: number): Promise<WaveformResponse> {
   const { data } = await api.get<WaveformResponse>(`/tracks/${trackId}/waveform`);
   return data;

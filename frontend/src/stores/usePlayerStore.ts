@@ -19,6 +19,7 @@ import { useUIStore } from './useUIStore';
 import { loadPreferences, loadShuffleSettings, savePreferences, saveShuffleSettings } from './prefs';
 import type { Preferences } from './prefs';
 import {
+  analyzeFirst,
   planTransition,
   rateTransition,
   getTrackRecommendations,
@@ -1096,3 +1097,20 @@ export function trackFromRecommendation(rec: CompatibilityItem): Track {
   };
   return { ...track, smartShuffleScore: rec.overall_score, smartShuffleReason: rec.recommendation };
 }
+
+/** Songs after the current one that are analyzed before the rest of the library. */
+const ANALYZED_AHEAD = 5;
+const isWaiting = (status?: string | null) => status === 'pending' || status === 'processing';
+
+// Keeps the analysis ahead of the music: what plays now, and what comes next
+usePlayerStore.subscribe((state, before) => {
+  if (state.queue === before.queue && state.queueIndex === before.queueIndex) return;
+  const soon = state.queue.slice(Math.max(0, state.queueIndex), state.queueIndex + 1 + ANALYZED_AHEAD);
+  const library = useLibraryStore.getState().tracks;
+  // Songs in the queue may have been analyzed since they were put there
+  const waiting = soon.filter((t) => isWaiting((library.find((l) => l.id === t.id) ?? t).analysisStatus));
+  if (waiting.length === 0) return;
+  analyzeFirst(waiting.map((t) => t.id)).catch((err: unknown) => {
+    console.warn('The songs up next are analyzed in the usual order:', err);
+  });
+});

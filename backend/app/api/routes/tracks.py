@@ -15,6 +15,7 @@ from app.config import settings
 from app.database.connection import get_db
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.api.schemas.tracks import (
+    AnalyzeFirstRequest,
     TrackDeleteResponse,
     TrackImportResponse,
     TrackLevelsResponse,
@@ -144,6 +145,12 @@ def import_track(
         message=f"Track '{meta['title']}' imported successfully.",
         track=build_track_response(track),
     )
+
+
+@router.post("/analyze-first", status_code=204)
+def analyze_first(payload: AnalyzeFirstRequest) -> None:
+    """Move songs that are about to be played to the front of the analysis queue."""
+    analysis_queue.move_to_front(payload.track_ids)
 
 
 @router.get("", response_model=TrackListResponse)

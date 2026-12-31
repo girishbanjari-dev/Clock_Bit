@@ -52,6 +52,12 @@ class TrackListResponse(BaseModel):
     total: int
 
 
+class AnalyzeFirstRequest(BaseModel):
+    """Tracks whose analysis is needed soon, the most urgent one first."""
+
+    track_ids: list[int] = Field(max_length=50)
+
+
 class TrackImportResponse(BaseModel):
     """Response after importing a track."""
 

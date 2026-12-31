@@ -29,6 +29,7 @@ What the tests don't cover: how a mix sounds, and the interface as a whole, whic
 | `test_keys_and_playlists.py` | Keys & Playlists | Every major and minor key on synthetic chords, playlist order, duplicates, deletions |
 | `test_music_folders.py` | Music Folders | Playing from the user's files without changing them, switching from copies, moved, changed and missing files, removing songs and folders, access from other websites |
 | `test_lyrics_providers.py` | Lyrics Lookup | Titles and artists as providers know them, the order of providers, other recordings, providers that fail |
+| `test_analysis_speed.py` | Analysis Order and Speed | Steps side by side give the same results as one by one, songs needed soon go first, damaged files |
 | `test_covers_and_loops.py` | Covers & Loops | Covers and their colours, damaged pictures, clean-up, loops without clicks or jumps in level, when a loop is chosen, varying transitions |
 | `test_regressions.py` | Fixed Bugs | Recommendations, smart shuffle, lyrics caching and overrides, playlist counts, interrupted analysis |
 

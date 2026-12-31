@@ -27,14 +27,23 @@ from app.mixing.phrase_aligner import align_phrases
 from app.mixing.energy_matcher import calculate_energy_compatibility
 from app.mixing.vocal_matcher import calculate_vocal_compatibility
 from app.mixing.transition_scorer import calculate_transition_score
+from app.services import analysis_queue
 from app.services.mix_profile_service import cached_mix_profile, get_mix_profile
 from app.services.vocal_timing import get_sung_spans
 
 logger = logging.getLogger(__name__)
 
+# A mix is needed soon, but the song before it in line has to finish first
+ANALYSIS_WAIT_SECONDS = 60.0
+
 def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
     """Ensure track has an active analysis, running the pipeline if necessary."""
     analysis = db.query(TrackAnalysis).filter(TrackAnalysis.track_id == track.id).first()
+
+    if analysis and analysis.analysis_status in (AnalysisStatus.PENDING, AnalysisStatus.PROCESSING):
+        # On its way already, so it is not analyzed twice
+        analysis_queue.finish_first(track.id, ANALYSIS_WAIT_SECONDS)
+        db.refresh(analysis)
 
     if analysis and analysis.analysis_status == AnalysisStatus.COMPLETED and analysis.bpm:
         beat_positions = json.loads(analysis.beat_positions) if analysis.beat_positions else []
