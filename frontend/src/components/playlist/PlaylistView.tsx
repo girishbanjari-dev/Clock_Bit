@@ -9,6 +9,7 @@ import { Button } from '../common/Button';
 import { EmptyState } from '../common/EmptyState';
 import { LoadingSpinner } from '../common/LoadingSpinner';
 import { Modal } from '../common/Modal';
+import { PageHeader } from '../common/PageHeader';
 import { TEXT_INPUT } from '../common/styles';
 import { TrackArt } from '../common/TrackArt';
 
@@ -48,29 +49,26 @@ export function PlaylistView({ onSelect }: PlaylistViewProps) {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Playlists</h1>
-        {playlists.length > 0 && newButton}
-      </div>
+      <PageHeader title="Playlists">{playlists.length > 0 && newButton}</PageHeader>
 
       {playlists.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        <ul className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-7">
           {playlists.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onSelect(p)}
-              className="glass flex items-center gap-4 p-4 rounded-2xl text-left hover:bg-white/[0.07] transition-colors"
-            >
-              <TrackArt track={{ title: p.name }} className="w-14 h-14" />
-              <span className="min-w-0">
-                <span className="block font-medium truncate">{p.name}</span>
-                <span className="block text-sm text-zinc-500">{plural(p.track_count, 'song')}</span>
-                {p.description && <span className="block text-xs text-zinc-400 truncate">{p.description}</span>}
-              </span>
-            </button>
+            <li key={p.id}>
+              <button type="button" onClick={() => onSelect(p)} className="group block w-full rounded-2xl text-left">
+                <TrackArt
+                  track={{ title: p.name }}
+                  className="w-full aspect-square rounded-2xl shadow-lg shadow-black/30 transition group-hover:brightness-110"
+                />
+                <span className="mt-2 block text-sm font-medium truncate">{p.name}</span>
+                <span className="block text-xs text-zinc-400 truncate">
+                  {plural(p.track_count, 'song')}
+                  {p.description && ` · ${p.description}`}
+                </span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : loading ? (
         <div className="py-20">
           <LoadingSpinner />

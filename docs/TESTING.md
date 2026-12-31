@@ -27,6 +27,7 @@ What the tests don't cover: how a mix sounds, and the interface as a whole, whic
 | `test_music_analysis.py` | Music Analysis | Vocal model inputs, silence and mono files, section boundaries, energy, phrase alignment, blend scores, upgrading older analyses |
 | `test_transition_types.py` | Loudness & Transitions | BS.1770 reference tone, loudness trim, choice of transition type, quiet intros and endings |
 | `test_keys_and_playlists.py` | Keys & Playlists | Every major and minor key on synthetic chords, playlist order, duplicates, deletions |
+| `test_covers_and_loops.py` | Covers & Loops | Covers and their colours, damaged pictures, clean-up, loops without clicks or jumps in level, when a loop is chosen, varying transitions |
 | `test_regressions.py` | Fixed Bugs | Recommendations, smart shuffle, lyrics caching and overrides, playlist counts, interrupted analysis |
 
 `conftest.py` points every test at temporary storage, including Numba's compiled code, so running the suite never touches your real library or the app.

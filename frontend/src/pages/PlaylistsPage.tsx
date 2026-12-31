@@ -1,13 +1,14 @@
-import { useState } from 'react';
 import { PlaylistDetail } from '../components/playlist/PlaylistDetail';
 import { PlaylistView } from '../components/playlist/PlaylistView';
+import { useUIStore } from '../stores/useUIStore';
 
 export function PlaylistsPage() {
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const playlistId = useUIStore((s) => s.playlistId);
+  const { openPlaylist, setActiveView } = useUIStore.getState();
 
-  return selectedId === null ? (
-    <PlaylistView onSelect={(playlist) => setSelectedId(playlist.id)} />
+  return playlistId === null ? (
+    <PlaylistView onSelect={(playlist) => openPlaylist(playlist.id)} />
   ) : (
-    <PlaylistDetail playlistId={selectedId} onBack={() => setSelectedId(null)} />
+    <PlaylistDetail key={playlistId} playlistId={playlistId} onBack={() => setActiveView('playlists')} />
   );
 }

@@ -14,6 +14,7 @@ import type {
   CompatibilityItem,
   TransitionHistoryItem,
   SmartShuffleResponse,
+  LyricsMatch,
   LyricsResponse,
 } from '../types';
 
@@ -38,6 +39,7 @@ function normalizeTrack(raw: Track): Track {
     filePath: raw.filePath || raw.file_path || '',
     fileSize: raw.fileSize ?? raw.file_size ?? 0,
     fileHash: raw.fileHash || raw.file_hash || '',
+    coverColor: raw.coverColor || raw.cover_color || null,
     duration: raw.duration ?? 0,
     artist: raw.artist || 'Unknown Artist',
     album: raw.album || 'Unknown Album',
@@ -226,8 +228,8 @@ export async function getTrackLyrics(trackId: number, forceRefresh = false): Pro
   return data;
 }
 
-export async function searchLyrics(query: string): Promise<any[]> {
-  const { data } = await api.get<any[]>('/lyrics/search', {
+export async function searchLyrics(query: string): Promise<LyricsMatch[]> {
+  const { data } = await api.get<LyricsMatch[]>('/lyrics/search', {
     params: { q: query },
     timeout: 7000,
   });

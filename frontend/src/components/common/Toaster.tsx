@@ -23,7 +23,7 @@ export function Toaster() {
         return (
           <div
             key={n.id}
-            className="rise-in pointer-events-auto flex items-start gap-3 rounded-xl border border-white/10 bg-[#1b1b28] p-3.5 shadow-xl shadow-black/40"
+            className="rise-in pointer-events-auto flex items-start gap-3 liquid liquid-dense rounded-2xl p-3.5"
           >
             <Icon size={18} className={`mt-px shrink-0 ${color}`} />
             <p className="flex-1 min-w-0 text-sm leading-snug text-zinc-200 break-words">{n.message}</p>

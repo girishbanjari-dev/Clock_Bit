@@ -33,6 +33,7 @@ const TRANSITION_LABELS: Record<string, string> = {
   filter: 'Filter blend',
   breakdown: 'Breakdown mix',
   echo: 'Echo out',
+  loop: 'Loop out',
   soft_fade: 'Soft fade',
   beat_match: 'Beat-matched mix',
 };

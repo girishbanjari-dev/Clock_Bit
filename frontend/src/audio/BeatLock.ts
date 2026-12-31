@@ -14,6 +14,8 @@ export interface BeatSync {
   outgoingBpm: number;
   /** Tempo of the incoming song, counted to sit closest to the outgoing one. */
   incomingBpm: number;
+  /** Stay at the outgoing tempo instead of gliding to the incoming one. */
+  hold?: boolean;
 }
 
 const TICK_MS = 40;
@@ -81,7 +83,7 @@ export class BeatLock {
 
   private tick(): void {
     const { outgoingBpm, incomingBpm } = this.sync;
-    const glide = Math.min(1, Math.max(0, this.progress));
+    const glide = this.sync.hold ? 0 : Math.min(1, Math.max(0, this.progress));
     this.tempo = outgoingBpm + (incomingBpm - outgoingBpm) * glide;
 
     // Once the outgoing file has run out there is nothing left to follow

@@ -80,6 +80,7 @@ def get_transition_plan(
             beat_matching=payload.beat_matching,
             bass_management=payload.bass_management,
             vocal_protection=payload.vocal_protection,
+            last_type=payload.last_type,
         )
         return plan
     except ValueError as err:

@@ -127,6 +127,16 @@ export class AudioEngine {
     return this._preview;
   }
 
+  /**
+   * Load the bars that a transition holds a song on.
+   * @param follows Where the song is when they take over, to match its level.
+   */
+  public async loadClip(trackId: number, start: number, length: number, follows: number): Promise<AudioBuffer> {
+    const answer = await fetch(`/api/tracks/${trackId}/clip?start=${start}&length=${length}&follows=${follows}`);
+    if (!answer.ok) throw new Error(`The server answered with ${answer.status}`);
+    return this.audioContext.decodeAudioData(await answer.arrayBuffer());
+  }
+
   public getDeck(id: 'A' | 'B'): AudioDeck {
     return id === 'A' ? this.deckA : this.deckB;
   }

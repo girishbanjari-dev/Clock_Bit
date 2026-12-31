@@ -98,7 +98,7 @@ export function TransitionPlanCard() {
   const to = usePlayerStore((s) => selectDecks(s).incoming.track);
 
   return (
-    <section aria-label="Transition plan" className="glass rounded-2xl p-5 sm:p-6">
+    <section aria-label="Transition plan" className="glass rounded-3xl p-5 sm:p-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-semibold">Next transition</h2>

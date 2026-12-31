@@ -23,6 +23,8 @@ export interface TransitionRequest {
   sync?: BeatSync & { outgoingCue: number };
   /** High-pass sweeps in Hz, written as if Deck A were outgoing. */
   filterAutomation?: FilterAutomationPoint[];
+  /** Bars that take the outgoing song's place from its cue on. */
+  loop?: AudioBuffer;
   /** How the volumes move; see FadeShape. */
   shape?: FadeShape;
   /** Cut the outgoing track at its cue and let it echo; fed from `lead` seconds before. */
@@ -30,6 +32,10 @@ export interface TransitionRequest {
 }
 
 const TEMPO_SETTLE_SECONDS = 3;
+/** After a mix at the other song's tempo there is more to undo, so it takes longer. */
+const TEMPO_RELEASE_SECONDS = 10;
+/** A loop is scheduled this long ahead, to start exactly on the bar. */
+const LOOP_AHEAD_SECONDS = 0.12;
 const CUE_POLL_MS = 10;
 /** Whatever the shape, the incoming song is under 3% of full volume up to here. */
 const SILENT_UNTIL = 0.08;
@@ -63,7 +69,8 @@ export class BeatSynchronizer {
     const incoming = activeDeck === 'A' ? this.deckB : this.deckA;
     const target = activeDeck === 'A' ? 1.0 : -1.0;
     const incomingCue = Math.max(0, request.incomingCue || 0);
-    const { sync, echo } = request;
+    const { sync, echo, loop } = request;
+    let looping = false;
 
     let cancelled = false;
     let completed = false;
@@ -86,6 +93,10 @@ export class BeatSynchronizer {
         lock = new BeatLock(outgoing, incoming, sync, sync.outgoingCue, incomingCue);
         const onCue = await this.waitForCue(outgoing, sync.outgoingCue, (left) => {
           if (echo && left <= echo.lead) outgoing.effects.openEcho(echo);
+          if (loop && !looping && left <= LOOP_AHEAD_SECONDS) {
+            looping = true;
+            outgoing.startLoop(loop, outgoing.contextTimeAt(sync.outgoingCue));
+          }
         });
         if (cancelled) return false;
         // Skipped while waiting for the bar to come round
@@ -127,13 +138,17 @@ export class BeatSynchronizer {
       if (!completed) return false;
 
       outgoing.pause();
+      outgoing.stopLoop();
       return true;
     } finally {
       this.abort = null;
       lock?.stop();
       outgoing.setPlaybackRate(1.0);
+      outgoing.stopLoop();
       // The glide has normally brought it home already, unless it was cut short
-      if (completed) void incoming.rampPlaybackRate(1.0, TEMPO_SETTLE_SECONDS);
+      if (completed) {
+        void incoming.rampPlaybackRate(1.0, sync?.hold ? TEMPO_RELEASE_SECONDS : TEMPO_SETTLE_SECONDS);
+      }
       outgoing.eq.reset();
       incoming.eq.reset();
       outgoing.effects.reset();

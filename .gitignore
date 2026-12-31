@@ -41,6 +41,7 @@ Thumbs.db
 storage/music/*
 storage/waveforms/*
 storage/analysis/*
+storage/covers/
 storage/database/*
 !storage/music/.gitkeep
 !storage/waveforms/.gitkeep

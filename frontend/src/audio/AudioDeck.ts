@@ -10,6 +10,7 @@ import { DeckEffects } from './DeckEffects';
 import { EQProcessor } from './EQProcessor';
 
 const TRIM_GLIDE_SECONDS = 0.3;
+const LOOP_EDGE_SECONDS = 0.008;
 
 export class AudioDeck {
   public id: 'A' | 'B';
@@ -28,6 +29,8 @@ export class AudioDeck {
   private _cuePosition = 0;
   private _rateRampTimer: number | null = null;
   private _pendingSeek: number | null = null;
+  private readonly sourceGain: GainNode;
+  private loop: AudioBufferSourceNode | null = null;
 
   // Listeners
   public onTimeUpdate: ((time: number, duration: number) => void) | null = null;
@@ -56,8 +59,12 @@ export class AudioDeck {
     this.trimGain = this.context.createGain();
     this.volumeGain = this.context.createGain();
 
+    // Lets a loop take the song's place, through the same EQ, filter and volume
+    this.sourceGain = this.context.createGain();
+
     // Connect chain: Source -> EQ (low->mid->high) -> Filter -> Trim -> Volume (-> Echo)
-    source.connect(this.eq.inputNode);
+    source.connect(this.sourceGain);
+    this.sourceGain.connect(this.eq.inputNode);
     this.eq.outputNode.connect(this.effects.input);
     this.effects.input.connect(this.trimGain);
     this.trimGain.connect(this.volumeGain);
@@ -84,6 +91,11 @@ export class AudioDeck {
 
   public get duration(): number {
     return this.audio.duration || 0;
+  }
+
+  /** When the song reaches a position, on the audio context's clock. */
+  public contextTimeAt(position: number): number {
+    return this.context.currentTime + (position - this.currentTime) / this._playbackRate;
   }
 
   public get playbackRate(): number {
@@ -135,12 +147,42 @@ export class AudioDeck {
   }
 
   public async loadTrack(track: Track): Promise<void> {
+    this.stopLoop();
     this._currentTrack = track;
     this._pendingSeek = null;
     this._cuePosition = 0;
     this.audio.src = `/api/tracks/${track.id}/stream`;
     this.audio.load();
     this.setPlaybackRate(1.0);
+  }
+
+  /**
+   * Repeat a piece of the song in place of the song itself.
+   *
+   * The file plays on unheard, as the beat lock follows its position.
+   * @param at When the loop takes over, on the audio context's clock.
+   */
+  public startLoop(piece: AudioBuffer, at: number): void {
+    this.stopLoop();
+    const start = Math.max(this.context.currentTime, at);
+    this.loop = this.context.createBufferSource();
+    this.loop.buffer = piece;
+    this.loop.loop = true;
+    this.loop.connect(this.eq.inputNode);
+    // Started late, it joins where it would be by now
+    this.loop.start(start, (start - at) % piece.duration);
+    this.sourceGain.gain.setValueAtTime(1, start);
+    this.sourceGain.gain.linearRampToValueAtTime(0, start + LOOP_EDGE_SECONDS);
+  }
+
+  /** End the loop and let the song be heard again. */
+  public stopLoop(): void {
+    if (!this.loop) return;
+    this.loop.stop();
+    this.loop.disconnect();
+    this.loop = null;
+    this.sourceGain.gain.cancelScheduledValues(0);
+    this.sourceGain.gain.setValueAtTime(1, this.context.currentTime);
   }
 
   /** Empty the deck and release the audio file. */
@@ -155,6 +197,8 @@ export class AudioDeck {
 
   /** @returns whether playback actually started. */
   public async play(): Promise<boolean> {
+    // The song is over and only its loop goes on; playing would start the song again
+    if (this.loop && this.audio.ended) return true;
     if (!this._currentTrack) return false;
     try {
       if (this.context.state === 'suspended') await this.context.resume();

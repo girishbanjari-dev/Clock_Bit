@@ -184,6 +184,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   let lyricsToken = 0;
   let consecutiveFailures = 0;
   const trims = new Map<number, number>();
+  /** How the last mix was made, so the next one can differ. */
+  let lastMixType: string | undefined;
+  let loopPiece: { key: string; audio: AudioBuffer } | null = null;
+
+  const loopKey = (plan: TransitionPlan) => 
+    [plan.from_track_id, plan.loop?.start, plan.loop?.length, plan.outgoing_start_cue].join('|');
+
+  const loopPieceFor = (plan: TransitionPlan | null) =>
+    plan?.loop && loopPiece?.key === loopKey(plan) ? loopPiece.audio : null;
+
+  /** Have the bars of a planned loop ready before they are needed. */
+  const loadLoop = async (plan: TransitionPlan) => {
+    if (!plan.loop || loopPieceFor(plan)) return;
+    try {
+      const audio = await audioEngine.loadClip(
+        plan.from_track_id,
+        plan.loop.start,
+        plan.loop.length,
+        plan.outgoing_start_cue
+      );
+      loopPiece = { key: loopKey(plan), audio };
+    } catch (err) {
+      console.warn('The loop is unavailable, so the songs are mixed without it:', err);
+    }
+  };
   const lyricsRequests = new Map<number, Promise<LyricsResponse>>();
   /** Songs whose lyrics the server already has, or knows not to exist. */
   const lyricsLookedUp = new Set<number>();
@@ -457,7 +482,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   audioEngine.setOnPlayStateChange((isPlaying, deckId) => {
     if (isPlaying) endPreview();
     patchDeck(deckId, { isPlaying });
-    if (deckId === get().activeDeckId) set({ isPlaying });
+    const { activeDeckId, isCrossfading } = get();
+    if (deckId !== activeDeckId) return;
+    // A song can end before the mix out of it does; the next one is playing by then
+    if (!isPlaying && isCrossfading && audioEngine.incomingDeck.isPlaying) return;
+    set({ isPlaying });
   });
 
   audioEngine.setOnCrossfadeChange((pos) => set({ crossfadePosition: pos }));
@@ -797,7 +826,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       const position = audioEngine.getCurrentTime();
       const remaining = audioEngine.getDuration() - position;
-      const blend = fitBlend(plan, transitionDuration, position, remaining, maxDuration);
+      const blend = fitBlend(plan, transitionDuration, position, remaining, maxDuration, loopPieceFor(plan));
 
       set({ isCrossfading: true });
       patchDeck('A', { eq: FLAT_EQ });
@@ -810,6 +839,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
+      // Without its bars, a loop is an ordinary beat-matched mix
+      const planned = plan?.loop && !blend.loop ? 'bass_swap' : plan?.transition_type;
+      const usedType = (blend.sync && planned) || 'soft_fade';
+      lastMixType = usedType;
       adoptIncoming();
       if (plan) {
         try {
@@ -818,7 +851,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             to_track_id: plan.to_track_id,
             transition_score: plan.overall_score,
             transition_duration: Math.round(blend.duration * 10) / 10,
-            transition_type: blend.sync ? plan.transition_type : 'soft_fade',
+            transition_type: usedType,
           });
           await get().fetchTransitionHistory();
         } catch (err) {
@@ -848,10 +881,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           style: mixingStyle,
           target_duration: autoDuration ? undefined : transitionDuration,
           beat_matching: beatMatching,
+          last_type: lastMixType,
           bass_management: bassManagement,
           vocal_protection: vocalProtection,
         });
-        if (token === planToken) set({ transitionPlan: plan, isPlanning: false });
+        if (token === planToken) {
+          set({ transitionPlan: plan, isPlanning: false });
+          void loadLoop(plan);
+        }
       } catch (err) {
         console.error('Failed to compute transition plan:', err);
         if (token === planToken) set({ isPlanning: false });
@@ -925,6 +962,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         plan,
         trims: { from, to },
         curve: crossfadeCurve,
+        loopPiece: loopPieceFor(plan),
       });
       // Stopped by hand, or because something else started playing
       if (!get().isPreviewing) return;

@@ -8,6 +8,7 @@ import { Disc3 } from 'lucide-react';
 import { selectDecks, usePlayerStore } from '../../stores/usePlayerStore';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { PLAYER_MODES } from '../player/modes';
+import { DECK_ACCENTS } from './accents';
 
 const DURATIONS = ['auto', '5', '8', '12', '16'].map((value) => ({
   value,
@@ -43,7 +44,7 @@ export function MixerSection() {
   ];
 
   return (
-    <section aria-label="Mixer" className="glass rounded-2xl p-5">
+    <section aria-label="Mixer" className="glass rounded-3xl p-5">
       <SegmentedControl
         label="Playback mode"
         options={PLAYER_MODES}
@@ -56,7 +57,7 @@ export function MixerSection() {
         type="button"
         onClick={() => void startTransition()}
         disabled={isCrossfading || !ready}
-        className="mt-5 w-full py-3.5 rounded-xl gradient-accent text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="mt-5 w-full py-3.5 rounded-full glass-tint text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Disc3 size={18} className={isCrossfading ? 'animate-spin' : ''} />
         {isCrossfading ? `Mixing into Deck ${target}` : `Mix into Deck ${target} (${Math.round(plannedDuration)}s)`}
@@ -80,10 +81,10 @@ export function MixerSection() {
             type="button"
             aria-pressed={on}
             onClick={() => set(!on)}
-            className={`px-1 py-2 rounded-lg border text-xs font-medium transition-colors ${
+            className={`px-1 py-2 rounded-full text-xs font-medium transition-colors ${
               on
-                ? 'bg-indigo-500/15 border-indigo-400/40 text-indigo-200'
-                : 'border-white/10 text-zinc-500 hover:text-zinc-300'
+                ? 'glass-tint text-white'
+                : 'bg-white/[0.08] text-zinc-300 hover:text-white'
             }`}
           >
             {label}
@@ -93,16 +94,16 @@ export function MixerSection() {
 
       <div className="mt-7">
         <div className="flex items-center justify-between text-xs font-medium tabular-nums">
-          <span className="text-indigo-300">A {100 - deckBPercent}%</span>
+          <span className="font-semibold" style={{ color: DECK_ACCENTS.A }}>A {100 - deckBPercent}%</span>
           <span className="text-zinc-500">Crossfader</span>
-          <span className="text-cyan-300">B {deckBPercent}%</span>
+          <span className="font-semibold" style={{ color: DECK_ACCENTS.B }}>B {deckBPercent}%</span>
         </div>
 
-        <div className="relative mt-2 h-12 rounded-xl bg-black/40 border border-white/10 focus-within:border-indigo-300">
+        <div className="relative mt-2 h-12 rounded-full bg-black/30 focus-within:ring-2 focus-within:ring-white/50">
           <div className="absolute inset-x-6 top-1/2 h-0.5 -translate-y-1/2 bg-white/15" />
           <div className="absolute left-1/2 inset-y-3 w-0.5 -translate-x-1/2 bg-white/25" />
           <div
-            className="absolute inset-y-1 w-12 rounded-lg bg-zinc-200 flex items-center justify-center pointer-events-none"
+            className="absolute inset-y-1 w-12 rounded-full bg-white shadow-lg shadow-black/40 flex items-center justify-center pointer-events-none"
             style={{ left: `calc(4px + (100% - 56px) * ${(crossfadePosition + 1) / 2})` }}
           >
             <div className="w-0.5 h-5 bg-zinc-500 rounded-full" />

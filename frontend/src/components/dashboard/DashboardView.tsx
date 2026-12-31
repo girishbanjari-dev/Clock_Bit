@@ -1,44 +1,117 @@
-import { useEffect } from 'react';
-import { ArrowRight, Pause, Play, Shuffle, WifiOff } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+import { Disc3, Pause, Play, Shuffle, WifiOff } from 'lucide-react';
 import { useLibraryStore } from '../../stores/useLibraryStore';
-import { usePlayerStore } from '../../stores/usePlayerStore';
-import { usePlaylistStore } from '../../stores/usePlaylistStore';
+import { trackFromRecommendation, usePlayerStore } from '../../stores/usePlayerStore';
 import { useUIStore } from '../../stores/useUIStore';
-import { formatDuration, formatTotal } from '../../utils/format';
+import type { Track } from '../../types';
+import { formatTotal, plural } from '../../utils/format';
 import { Button } from '../common/Button';
 import { EmptyState } from '../common/EmptyState';
+import { PageHeader } from '../common/PageHeader';
+import { Shelf } from '../common/Shelf';
 import { TrackArt } from '../common/TrackArt';
-import { TrackBadges } from '../common/TrackBadges';
 import { ImportButton } from '../library/ImportButton';
 
-const RECENT_COUNT = 9;
+const SHELF_SIZE = 16;
+/** Fewer songs than this don't make a mix of their own. */
+const SMALLEST_MIX = 4;
+
+async function startMix(songs: Track[]) {
+  const { setShuffleMode, play } = usePlayerStore.getState();
+  await setShuffleMode('smart');
+  await play(songs[Math.floor(Math.random() * songs.length)], songs);
+}
+
+/** A tall card that starts a mix of some songs. */
+function MixCard({ title, desc, songs, cover }: { title: string; desc: string; songs: Track[]; cover: Track }) {
+  return (
+    <li className="shrink-0">
+      <button
+        type="button"
+        onClick={() => void startMix(songs)}
+        aria-label={`Start ${title}`}
+        className="group relative block w-52 sm:w-60 h-72 sm:h-80 rounded-3xl overflow-hidden text-left shadow-xl shadow-black/30"
+      >
+        <TrackArt
+          track={cover}
+          size="large"
+          className="absolute! inset-0 rounded-3xl transition-transform duration-500 group-hover:scale-105"
+        />
+        <span className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/75" />
+        <span className="absolute inset-x-0 bottom-0 p-4 pr-16">
+          <span className="block text-lg font-bold leading-tight">{title}</span>
+          <span className="mt-0.5 block text-xs text-white/80">{desc}</span>
+        </span>
+        <span className="glass-clear backdrop-blur-md absolute right-3.5 bottom-3.5 w-10 h-10 rounded-full flex items-center justify-center">
+          <Play size={17} fill="currentColor" className="ml-0.5" />
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function SongTile({ track, songs }: { track: Track; songs: Track[] }) {
+  const isCurrent = usePlayerStore((s) => s.currentTrack?.id === track.id);
+  const isPlaying = usePlayerStore((s) => s.isPlaying && s.currentTrack?.id === track.id);
+  const { play, togglePlay } = usePlayerStore.getState();
+
+  return (
+    <li className="shrink-0 w-36 sm:w-44">
+      <button
+        type="button"
+        onClick={() => void (isCurrent ? togglePlay() : play(track, songs))}
+        aria-label={`${isPlaying ? 'Pause' : 'Play'} ${track.title}`}
+        className="group block w-full rounded-2xl text-left"
+      >
+        <span className="relative block">
+          <TrackArt
+            track={track}
+            size="large"
+            playing={isPlaying}
+            className="w-full aspect-square rounded-2xl shadow-lg shadow-black/30"
+          />
+          <span className="glass-clear backdrop-blur-md absolute right-2.5 bottom-2.5 w-9 h-9 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
+            {isPlaying ? (
+              <Pause size={16} fill="currentColor" />
+            ) : (
+              <Play size={16} fill="currentColor" className="ml-0.5" />
+            )}
+          </span>
+        </span>
+        <span className="mt-2 block text-sm font-medium truncate">{track.title}</span>
+        <span className="block text-xs text-zinc-400 truncate">{track.artist || 'Unknown Artist'}</span>
+      </button>
+    </li>
+  );
+}
 
 export function DashboardView() {
   const { tracks, error, fetchTracks } = useLibraryStore();
-  const { playlists, fetchPlaylists } = usePlaylistStore();
   const setActiveView = useUIStore((s) => s.setActiveView);
-  const currentTrack = usePlayerStore((s) => s.currentTrack);
-  const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const { play, togglePlay, setShuffleMode } = usePlayerStore.getState();
+  const currentTitle = usePlayerStore((s) => s.currentTrack?.title);
+  const recommendations = usePlayerStore((s) => s.recommendations);
 
   useEffect(() => {
     void fetchTracks();
-    void fetchPlaylists();
-  }, [fetchTracks, fetchPlaylists]);
+  }, [fetchTracks]);
 
-  const analyzed = tracks.filter((t) => t.bpm);
-  const averageBpm = analyzed.reduce((sum, t) => sum + (t.bpm ?? 0), 0) / analyzed.length;
-  const stats = [
-    { label: 'Songs', value: tracks.length },
-    { label: 'Playing time', value: formatTotal(tracks.reduce((sum, t) => sum + (t.duration || 0), 0)) },
-    { label: 'Playlists', value: playlists.length },
-    { label: 'Average tempo', value: analyzed.length > 0 ? `${Math.round(averageBpm)} BPM` : '—' },
-  ];
-
-  const handleStartMix = async () => {
-    await setShuffleMode('smart');
-    await play(tracks[Math.floor(Math.random() * tracks.length)], tracks);
-  };
+  const mixes = useMemo(() => {
+    const byEnergy = tracks.filter((t) => t.energy != null).sort((a, b) => b.energy! - a.energy!);
+    const third = Math.floor(byEnergy.length / 3);
+    const groups = [
+      { title: 'Your mix', desc: `All ${plural(tracks.length, 'song')}, in an order that flows`, songs: tracks },
+      { title: 'High energy', desc: 'The liveliest third of your library', songs: byEnergy.slice(0, third) },
+      { title: 'Take it easy', desc: 'The calmest third of your library', songs: byEnergy.slice(-third).reverse() },
+    ].filter((group) => group.songs.length >= SMALLEST_MIX);
+    // Each shows a different song, one with a cover where there is one
+    const used = new Set<number>();
+    return groups.map((group) => {
+      const free = group.songs.filter((t) => !used.has(t.id));
+      const cover = free.find((t) => t.coverColor) ?? free[0] ?? group.songs[0];
+      used.add(cover.id);
+      return { ...group, cover };
+    });
+  }, [tracks]);
 
   if (error && tracks.length === 0) {
     return (
@@ -52,98 +125,59 @@ export function DashboardView() {
     );
   }
 
-  return (
-    <div className="space-y-10">
-      <section className="relative overflow-hidden rounded-3xl p-6 sm:p-10 bg-[radial-gradient(circle_at_85%_10%,#6d4be0_0%,#352a86_38%,#191734_78%)]">
-        <h1 className="max-w-lg text-3xl sm:text-4xl font-semibold tracking-tight leading-tight text-balance">
-          {tracks.length > 0 ? 'Your music, mixed without a gap' : 'Bring your music to start mixing'}
-        </h1>
-        <p className="mt-3 max-w-md text-sm sm:text-base text-indigo-100/80">
-          {tracks.length > 0
-            ? 'AutoMix orders songs by tempo, key and energy, then blends each one into the next.'
-            : 'Import MP3, WAV or FLAC files. AutoMix finds their tempo and key, then blends them together.'}
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          {tracks.length > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => void handleStartMix()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-[#1c1a3a] text-sm font-semibold hover:bg-indigo-50"
-              >
-                <Shuffle size={16} />
-                Start a mix
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('automix')}
-                className="px-5 py-2.5 rounded-xl bg-white/10 text-sm font-medium hover:bg-white/15"
-              >
-                Open DJ Studio
-              </button>
-            </>
-          ) : (
-            <ImportButton />
-          )}
+  if (tracks.length === 0) {
+    return (
+      <>
+        <PageHeader title="Home" />
+        <div className="glass rounded-3xl p-7 sm:p-10">
+          <h2 className="text-2xl font-bold tracking-tight">Bring your music to start mixing</h2>
+          <p className="mt-2 mb-6 max-w-md text-sm text-zinc-300">
+            Import MP3, WAV or FLAC files. AutoMix finds their tempo and key, then blends them together.
+          </p>
+          <ImportButton />
         </div>
-      </section>
+      </>
+    );
+  }
 
-      {tracks.length > 0 && (
-        <>
-          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
-            {stats.map(({ label, value }) => (
-              <div key={label} className="flex flex-col-reverse">
-                <dt className="text-sm text-zinc-500">{label}</dt>
-                <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
-              </div>
+  const matches = recommendations.slice(0, SHELF_SIZE).map(trackFromRecommendation);
+  return (
+    <>
+      <PageHeader
+        title="Home"
+        subtitle={`${plural(tracks.length, 'song')} · ${formatTotal(tracks.reduce((sum, t) => sum + (t.duration || 0), 0))}`}
+      >
+        <Button onClick={() => void startMix(tracks)}>
+          <Shuffle size={16} />
+          Start a mix
+        </Button>
+        <Button variant="secondary" onClick={() => setActiveView('automix')}>
+          <Disc3 size={16} />
+          Open DJ Studio
+        </Button>
+      </PageHeader>
+
+      <div className="space-y-7">
+        {mixes.length > 0 && (
+          <Shelf title="Mixes for you">
+            {mixes.map((mix) => (
+              <MixCard key={mix.title} {...mix} />
             ))}
-          </dl>
-
-          <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Recently added</h2>
-              <Button variant="ghost" size="sm" onClick={() => setActiveView('library')} className="-mr-3">
-                See all
-                <ArrowRight size={14} />
-              </Button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-              {tracks.slice(0, RECENT_COUNT).map((t) => {
-                const isCurrent = currentTrack?.id === t.id;
-                const playingThis = isCurrent && isPlaying;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => void (isCurrent ? togglePlay() : play(t, tracks))}
-                    aria-label={`${playingThis ? 'Pause' : 'Play'} ${t.title}`}
-                    className={`group flex items-center gap-3 p-2.5 rounded-xl text-left transition-colors ${
-                      isCurrent ? 'bg-indigo-500/15' : 'bg-white/[0.035] hover:bg-white/[0.08]'
-                    }`}
-                  >
-                    <span className="relative">
-                      <TrackArt track={t} playing={playingThis} className="w-12 h-12" />
-                      <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/50 opacity-0 group-hover:opacity-100">
-                        {playingThis ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
-                      </span>
-                    </span>
-                    <span className="flex-1 min-w-0">
-                      <span className={`block text-sm font-medium truncate ${isCurrent ? 'text-indigo-200' : ''}`}>
-                        {t.title}
-                      </span>
-                      <span className="block text-xs text-zinc-500 truncate">{t.artist}</span>
-                    </span>
-                    <span className="flex flex-col items-end gap-1 text-xs text-zinc-500 tabular-nums">
-                      <TrackBadges bpm={t.bpm} />
-                      {formatDuration(t.duration)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        </>
-      )}
-    </div>
+          </Shelf>
+        )}
+        {currentTitle && matches.length > 0 && (
+          <Shelf title={`Mixes well with ${currentTitle}`}>
+            {matches.map((t) => (
+              <SongTile key={t.id} track={t} songs={matches} />
+            ))}
+          </Shelf>
+        )}
+        <Shelf title="Recently added" onOpen={() => setActiveView('library')}>
+          {tracks.slice(0, SHELF_SIZE).map((t) => (
+            <SongTile key={t.id} track={t} songs={tracks} />
+          ))}
+        </Shelf>
+      </div>
+    </>
   );
 }

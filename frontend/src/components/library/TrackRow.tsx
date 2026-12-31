@@ -51,8 +51,8 @@ export const TrackRow = memo(function TrackRow({ track, allTracks, onAddToPlayli
     <tr
       data-row
       onDoubleClick={handlePlay}
-      className={`group border-b border-white/[0.04] last:border-0 ${
-        isCurrent ? 'bg-indigo-500/10' : 'hover:bg-white/[0.04]'
+      className={`group [&>td]:first:rounded-l-xl [&>td]:last:rounded-r-xl ${
+        isCurrent ? '[&>td]:bg-white/[0.1]' : 'hover:[&>td]:bg-white/[0.06]'
       }`}
     >
       <td className="py-2 px-2">
@@ -70,7 +70,7 @@ export const TrackRow = memo(function TrackRow({ track, allTracks, onAddToPlayli
           </button>
           <div className="min-w-0">
             <p className={`text-sm font-medium truncate ${isCurrent ? 'text-indigo-300' : ''}`}>{track.title}</p>
-            <p className="text-xs text-zinc-500 truncate">{track.artist || 'Unknown Artist'}</p>
+            <p className="text-xs text-zinc-400 truncate">{track.artist || 'Unknown Artist'}</p>
           </div>
         </div>
       </td>
@@ -82,7 +82,7 @@ export const TrackRow = memo(function TrackRow({ track, allTracks, onAddToPlayli
             {match !== undefined && !isCurrent && (
               <span
                 title="How well this mixes with the current song"
-                className={`px-1.5 py-0.5 rounded border text-[11px] font-semibold tabular-nums ${scoreTone(match)}`}
+                className={`px-1.5 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${scoreTone(match)}`}
               >
                 {Math.round(match)}%
               </span>

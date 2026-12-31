@@ -60,7 +60,7 @@ export function AssistBar() {
   return (
     <section
       aria-label="Suggested mix"
-      className="shrink-0 px-4 py-2.5 bg-[#16162a] border-t border-indigo-400/25 flex flex-col gap-2"
+      className="liquid liquid-dense rounded-[1.4rem] px-4 py-2.5 flex flex-col gap-2"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="flex-1 basis-52 min-w-0 text-sm truncate">

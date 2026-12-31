@@ -3,7 +3,7 @@
 from typing import Any
 
 # How seamless each kind of transition sounds when it works out
-TYPE_SCORES = {"bass_swap": 90.0, "breakdown": 90.0, "filter": 75.0, "echo": 75.0, "soft_fade": 60.0}
+TYPE_SCORES = {"bass_swap": 90.0, "breakdown": 90.0, "filter": 75.0, "echo": 75.0, "loop": 85.0, "soft_fade": 60.0}
 ON_PHRASE_BONUS = 10.0
 FADED_VOCALS_PENALTY = 15.0
 SHARED_VOCALS_PENALTY = 25.0

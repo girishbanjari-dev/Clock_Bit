@@ -17,7 +17,7 @@ type Tab = 'queue' | 'matches';
 
 function MatchBadge({ score }: { score: number }) {
   return (
-    <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold tabular-nums ${scoreTone(score)}`}>
+    <span className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${scoreTone(score)}`}>
       {Math.round(score)}% match
     </span>
   );

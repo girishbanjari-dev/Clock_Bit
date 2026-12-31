@@ -12,6 +12,7 @@ from app.audio_analysis.gate import heavy_audio_work
 from app.audio_analysis.mix_profile import PROFILE_VERSION, ensure_mix_profile, load_mix_profile
 from app.database.connection import SessionLocal
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
+from app.services.cover_service import find_missing_covers
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,7 @@ def cached_mix_profile(track: Track) -> dict[str, Any] | None:
 def _prepare_library(stop: threading.Event) -> None:
     db = SessionLocal()
     try:
+        find_missing_covers(db, stop.is_set)
         # Newly imported songs are left to the analysis queue
         waiting = (
             db.query(TrackAnalysis.track_id)

@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { EmptyState } from '../common/EmptyState';
 import { IconButton } from '../common/IconButton';
 import { LoadingSpinner } from '../common/LoadingSpinner';
+import { PageHeader } from '../common/PageHeader';
 import { TrackArt } from '../common/TrackArt';
 import { TrackBadges } from '../common/TrackBadges';
 
@@ -101,28 +102,29 @@ export function PlaylistDetail({ playlistId, onBack }: PlaylistDetailProps) {
   return (
     <div>
       {back}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight break-words">{playlist.name}</h1>
-          {playlist.description && <p className="mt-1 text-sm text-zinc-400">{playlist.description}</p>}
-          <p className="mt-1 text-sm text-zinc-500">
-            {plural(tracks.length, 'song')}
-            {tracks.length > 0 && ` · ${formatTotal(tracks.reduce((sum, t) => sum + (t.duration || 0), 0))}`}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {tracks.length > 0 && (
-            <Button onClick={() => void play(undefined, tracks)}>
-              <Play size={16} fill="currentColor" />
-              Play
-            </Button>
-          )}
-          <Button variant="danger" onClick={() => setConfirmingDelete(true)}>
-            <Trash2 size={16} />
-            Delete
+      <PageHeader
+        title={playlist.name}
+        subtitle={
+          <>
+            {playlist.description && <p>{playlist.description}</p>}
+            <p className="text-zinc-400">
+              {plural(tracks.length, 'song')}
+              {tracks.length > 0 && ` · ${formatTotal(tracks.reduce((sum, t) => sum + (t.duration || 0), 0))}`}
+            </p>
+          </>
+        }
+      >
+        {tracks.length > 0 && (
+          <Button onClick={() => void play(undefined, tracks)}>
+            <Play size={16} fill="currentColor" />
+            Play
           </Button>
-        </div>
-      </div>
+        )}
+        <Button variant="danger" onClick={() => setConfirmingDelete(true)}>
+          <Trash2 size={16} />
+          Delete
+        </Button>
+      </PageHeader>
 
       {tracks.length === 0 ? (
         <EmptyState

@@ -202,3 +202,21 @@ test('the incoming song carries on when the outgoing one runs out', () => {
   assert.equal(incoming.playbackRate, 1);
   assert.equal(incoming.seeks, 0);
 });
+
+test('while a song is held on a loop, the next one stays at its tempo', () => {
+  const [outgoing, incoming] = [new FakeDeck(100), new FakeDeck(5)];
+  const sync = { outgoingBpm: 126, incomingBpm: 120, hold: true };
+  const lock = new BeatLock(outgoing as never, incoming as never, sync, 100, 5);
+  const run = (ms: number) => clock.advance(ms, (step) => (outgoing.run(step), incoming.run(step)));
+  run(500);
+  lock.silent = false;
+  lock.progress = 0.6;
+  run(1000);
+  assert.equal(outgoing.playbackRate, 1);
+  near(incoming.playbackRate, 1.05, 0.01);
+  // The file has come to its end, but its loop goes on
+  outgoing.isPlaying = false;
+  run(1000);
+  near(incoming.playbackRate, 1.05, 0.001);
+  lock.stop();
+});

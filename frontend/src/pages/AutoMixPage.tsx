@@ -1,6 +1,7 @@
 /** AutoMix AI — DJ Studio: both decks, the mixer, and transition planning. */
 
 import { useEffect } from 'react';
+import { PageHeader } from '../components/common/PageHeader';
 import { DeckCard } from '../components/dj/DeckCard';
 import { MixerSection } from '../components/dj/MixerSection';
 import { MixView } from '../components/dj/MixView';
@@ -26,10 +27,7 @@ export function AutoMixPage() {
 
   return (
     <div className="space-y-5">
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">DJ Studio</h1>
-        <p className="mt-1 text-sm text-zinc-500">Mix by hand, or let AutoMix take the crossfader.</p>
-      </div>
+      <PageHeader title="DJ Studio" subtitle="Mix by hand, or let AutoMix take the crossfader." />
 
       <MixView />
 

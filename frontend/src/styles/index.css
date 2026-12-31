@@ -3,13 +3,46 @@
 /* Spacing resets come from Tailwind's preflight. Do not add an unlayered
    `* { margin: 0; padding: 0 }` here: it outranks every p-* and m-* utility. */
 
+/* ── Colour ──────────────────────────────────────────────────────────────────
+   Ambient.tsx sets these two from the cover of the current song. Registering them
+   lets the whole interface glide from one song's colour to the next. */
+@property --tint-hue {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 285;
+}
+@property --tint-chroma {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.13;
+}
+
+/* The accent and the greys follow the song. Lightness stays fixed, so text keeps
+   its contrast whatever the colour. */
+@theme {
+  --color-indigo-50: oklch(0.97 calc(var(--tint-chroma) * 0.15) var(--tint-hue));
+  --color-indigo-100: oklch(0.94 calc(var(--tint-chroma) * 0.3) var(--tint-hue));
+  --color-indigo-200: oklch(0.9 calc(var(--tint-chroma) * 0.45) var(--tint-hue));
+  --color-indigo-300: oklch(0.84 calc(var(--tint-chroma) * 0.7) var(--tint-hue));
+  --color-indigo-400: oklch(0.77 calc(var(--tint-chroma) * 0.95) var(--tint-hue));
+  --color-indigo-500: oklch(0.66 var(--tint-chroma) var(--tint-hue));
+  --color-indigo-600: oklch(0.56 var(--tint-chroma) var(--tint-hue));
+  --color-violet-300: oklch(0.86 calc(var(--tint-chroma) * 0.6) var(--tint-hue));
+  --color-violet-500: oklch(0.66 var(--tint-chroma) var(--tint-hue));
+  --color-zinc-100: oklch(0.96 calc(var(--tint-chroma) * 0.08) var(--tint-hue));
+  --color-zinc-200: oklch(0.92 calc(var(--tint-chroma) * 0.12) var(--tint-hue));
+  --color-zinc-300: oklch(0.87 calc(var(--tint-chroma) * 0.14) var(--tint-hue));
+  --color-zinc-400: oklch(0.82 calc(var(--tint-chroma) * 0.16) var(--tint-hue));
+  --color-zinc-500: oklch(0.79 calc(var(--tint-chroma) * 0.16) var(--tint-hue));
+  --color-zinc-600: oklch(0.68 calc(var(--tint-chroma) * 0.16) var(--tint-hue));
+}
+
 :root {
   color-scheme: dark;
-  --bg-primary: #0a0a0f;
-  --accent-start: #6366f1;
-  --accent-end: #8b5cf6;
-  --glass-bg: rgba(255, 255, 255, 0.035);
-  --glass-border: rgba(255, 255, 255, 0.08);
+  --tint: oklch(0.66 var(--tint-chroma) var(--tint-hue));
+  transition:
+    --tint-hue 1.2s ease,
+    --tint-chroma 1.2s ease;
 }
 
 @layer base {
@@ -22,9 +55,14 @@
 
   body {
     font-family: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background-color: var(--bg-primary);
-    color: #fff;
+    background-color: #0d0b10;
+    color: oklch(0.97 calc(var(--tint-chroma) * 0.06) var(--tint-hue));
     -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2 {
+    font-family: 'Inter', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
   }
 
   button:not(:disabled),
@@ -33,36 +71,144 @@
   }
 
   :focus-visible {
-    outline: 2px solid #a5b4fc;
+    outline: 2px solid oklch(0.88 calc(var(--tint-chroma) * 0.6) var(--tint-hue));
     outline-offset: 2px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
   }
 }
 
 @layer components {
+  /* ── Glass ──────────────────────────────────────────────────────────────── */
+
+  /* A group resting on the page: only lets the light behind it through */
   .glass {
-    background: var(--glass-bg);
-    border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.065);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
   }
 
-  .gradient-accent {
-    background: linear-gradient(135deg, var(--accent-start), var(--accent-end));
+  /* A pane floating over the page. useLiquidGlass adds the bent rim. */
+  .liquid {
+    background: linear-gradient(
+      180deg,
+      oklch(0.5 calc(var(--tint-chroma) * 0.6) var(--tint-hue) / 0.42),
+      oklch(0.3 calc(var(--tint-chroma) * 0.55) var(--tint-hue) / 0.5)
+    );
+    backdrop-filter: blur(22px) saturate(1.7) brightness(1.06);
+    box-shadow:
+      inset 0 0.5px 0 0.5px rgba(255, 255, 255, 0.3),
+      inset 0 -0.5px 0 0.5px rgba(255, 255, 255, 0.1),
+      inset 0 10px 22px -16px rgba(255, 255, 255, 0.45),
+      0 18px 50px -12px rgba(0, 0, 0, 0.6),
+      0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+
+  /* Text-heavy panes, such as menus and dialogs, need a calmer background */
+  .liquid-dense {
+    background: linear-gradient(
+      180deg,
+      oklch(0.32 calc(var(--tint-chroma) * 0.4) var(--tint-hue) / 0.78),
+      oklch(0.22 calc(var(--tint-chroma) * 0.35) var(--tint-hue) / 0.84)
+    );
+    backdrop-filter: blur(34px) saturate(1.6);
+  }
+
+  /* A raised drop of tinted glass, for buttons and selections */
+  .glass-tint {
+    background: linear-gradient(
+      180deg,
+      oklch(0.6 calc(var(--tint-chroma) * 0.95) var(--tint-hue) / 0.62),
+      oklch(0.44 calc(var(--tint-chroma) * 0.9) var(--tint-hue) / 0.62)
+    );
+    box-shadow:
+      inset 0 0.5px 0 0.5px rgba(255, 255, 255, 0.32),
+      inset 0 -0.5px 0 0.5px rgba(255, 255, 255, 0.1),
+      0 2px 10px rgba(0, 0, 0, 0.22);
+  }
+  .glass-clear {
+    background: rgba(255, 255, 255, 0.13);
+    box-shadow:
+      inset 0 0.5px 0 0.5px rgba(255, 255, 255, 0.24),
+      inset 0 -0.5px 0 0.5px rgba(255, 255, 255, 0.07);
+  }
+
+  /* ── Ambient light ──────────────────────────────────────────────────────── */
+  .ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    isolation: isolate;
+    overflow: hidden;
+    background: #0d0b10;
+  }
+  /* Blurred small and then enlarged, which costs a fraction of blurring it large */
+  .ambient-picture {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 240px;
+    height: 160px;
+    background-size: cover;
+    background-position: center;
+    filter: blur(20px) saturate(1.9);
+    scale: 11;
+    translate: -50% -50%;
+    animation:
+      ambient-in 1.3s ease both,
+      ambient-drift 48s ease-in-out infinite alternate;
+  }
+  /* Moves with the music, and costs nothing while there is none */
+  .ambient-still .ambient-picture {
+    animation-play-state: running, paused;
+  }
+  /* Holds bright covers down, so white text stays readable on them */
+  .ambient::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: oklch(0.5 calc(var(--tint-chroma) * 0.4) var(--tint-hue));
+    mix-blend-mode: multiply;
+  }
+  /* Lifts dark ones with the colour of the song */
+  .ambient::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background:
+      radial-gradient(120% 90% at 12% 0%, oklch(0.5 var(--tint-chroma) var(--tint-hue) / 0.42), transparent 65%),
+      radial-gradient(
+        110% 90% at 100% 100%,
+        oklch(0.44 var(--tint-chroma) calc(var(--tint-hue) + 28) / 0.38),
+        transparent 65%
+      ),
+      oklch(0.24 calc(var(--tint-chroma) * 0.6) var(--tint-hue) / 0.46);
+  }
+  .ambient-vivid::before {
+    background: oklch(0.68 calc(var(--tint-chroma) * 0.4) var(--tint-hue));
+  }
+  .ambient-vivid::after {
+    opacity: 0.7;
+  }
+  .lyrics-fade {
+    scrollbar-width: none;
+    mask-image: linear-gradient(transparent, #000 14%, #000 82%, transparent);
   }
 
   /* Horizontal sliders. --fill is how far along the thumb is. */
   .slider {
     --fill: 0%;
-    --slider-color: var(--accent-start);
+    --slider-color: rgba(255, 255, 255, 0.88);
     appearance: none;
     height: 1.25rem;
     background: linear-gradient(
         to right,
         var(--slider-color) var(--fill),
-        rgba(255, 255, 255, 0.14) var(--fill)
+        rgba(255, 255, 255, 0.2) var(--fill)
       )
       center / 100% 4px no-repeat;
     border-radius: 4px;
@@ -70,35 +216,59 @@
   }
   .slider::-webkit-slider-thumb {
     appearance: none;
-    width: 14px;
+    width: 22px;
     height: 14px;
-    border-radius: 50%;
+    border-radius: 7px;
     background: #fff;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
   }
   .slider::-moz-range-thumb {
-    width: 14px;
+    width: 22px;
     height: 14px;
     border: 0;
-    border-radius: 50%;
+    border-radius: 7px;
     background: #fff;
+  }
+
+  /* Rows of covers that scroll sideways */
+  .shelf {
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .shelf > * {
+    scroll-snap-align: start;
   }
 }
 
 /* ── Motion ──────────────────────────────────────────────────────────────── */
 @keyframes drawer-in {
-  from { transform: translateX(100%); }
+  from { transform: translateX(calc(100% + 1rem)); }
 }
 @keyframes rise-in {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+@keyframes cover-in {
+  from { opacity: 0; transform: scale(0.94); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
 }
 @keyframes equalize {
   0%, 100% { transform: scaleY(0.35); }
   50% { transform: scaleY(1); }
 }
+@keyframes ambient-in {
+  from { opacity: 0; }
+}
+@keyframes ambient-drift {
+  from { transform: rotate(-5deg) translate(-4px, 3px); }
+  to { transform: rotate(7deg) translate(5px, -4px); }
+}
 
-.drawer-in { animation: drawer-in 0.22s ease-out; }
-.rise-in { animation: rise-in 0.18s ease-out; }
+.drawer-in { animation: drawer-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.rise-in { animation: rise-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.cover-in { animation: cover-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.fade-in { animation: fade-in 0.25s ease; }
 .eq-bar {
   transform-origin: bottom;
   animation: equalize 0.9s ease-in-out infinite;
@@ -112,5 +282,17 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Solid surfaces for those who ask their system for them */
+@media (prefers-reduced-transparency: reduce) {
+  .liquid,
+  .liquid-dense {
+    background: oklch(0.26 calc(var(--tint-chroma) * 0.3) var(--tint-hue));
+    backdrop-filter: none !important;
+  }
+  .ambient-picture {
+    opacity: 0.35;
   }
 }

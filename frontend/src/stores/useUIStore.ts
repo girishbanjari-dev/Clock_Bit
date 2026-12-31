@@ -7,7 +7,10 @@ interface UIState {
   queueOpen: boolean;
   lyricsOpen: boolean;
   notifications: Notification[];
+  /** The playlist shown on the playlists page, or null for all of them. */
+  playlistId: number | null;
   setActiveView: (view: ActiveView) => void;
+  openPlaylist: (id: number) => void;
   toggleSidebar: () => void;
   toggleQueue: () => void;
   setQueueOpen: (v: boolean) => void;
@@ -25,8 +28,10 @@ export const useUIStore = create<UIState>((set) => ({
   queueOpen: false,
   lyricsOpen: false,
   notifications: [],
+  playlistId: null,
 
-  setActiveView: (view: ActiveView) => set({ activeView: view }),
+  setActiveView: (view: ActiveView) => set({ activeView: view, playlistId: null }),
+  openPlaylist: (playlistId) => set({ activeView: 'playlists', playlistId }),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   toggleQueue: () => set((s) => ({ queueOpen: !s.queueOpen })),
   setQueueOpen: (v: boolean) => set({ queueOpen: v }),

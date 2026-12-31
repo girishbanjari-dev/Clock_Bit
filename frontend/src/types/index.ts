@@ -12,6 +12,9 @@ export interface Track {
   file_size?: number;
   fileSize?: number;
   file_hash?: string;
+  /** Main colour of the album cover; null if the file has none. */
+  coverColor?: string | null;
+  cover_color?: string | null;
   fileHash?: string;
   created_at?: string;
   updated_at?: string;
@@ -25,6 +28,17 @@ export interface Track {
   analysisStatus?: string | null;
   smartShuffleScore?: number | null;
   smartShuffleReason?: string | null;
+}
+
+/** Lyrics offered by LRCLIB for a search. */
+export interface LyricsMatch {
+  id: number;
+  trackName: string;
+  artistName: string;
+  duration?: number | null;
+  instrumental?: boolean;
+  plainLyrics?: string | null;
+  syncedLyrics?: string | null;
 }
 
 export interface WaveformResponse {
@@ -156,7 +170,7 @@ export interface FilterAutomationPoint {
   deck_b: number;
 }
 
-export type TransitionType = 'bass_swap' | 'filter' | 'breakdown' | 'echo' | 'soft_fade';
+export type TransitionType = 'bass_swap' | 'filter' | 'breakdown' | 'echo' | 'loop' | 'soft_fade';
 
 export interface TransitionPlan {
   from_track_id: number;
@@ -185,6 +199,8 @@ export interface TransitionPlan {
   eq_automation: EQAutomationPoint[];
   filter_automation: FilterAutomationPoint[];
   echo?: { delay: number; lead: number } | null;
+  /** Bars of the outgoing song to stay on, in seconds. */
+  loop?: { start: number; length: number } | null;
   recommendations: string[];
 }
 
@@ -194,6 +210,7 @@ export interface TransitionPlanRequest {
   style?: MixingStyle;
   target_duration?: number;
   beat_matching?: boolean;
+  last_type?: string;
   bass_management?: boolean;
   vocal_protection?: boolean;
 }

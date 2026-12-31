@@ -75,7 +75,7 @@ export function WaveformView() {
   };
 
   return (
-    <div className="flex items-center gap-3 w-full text-[11px] text-zinc-400 tabular-nums">
+    <div className="flex items-center gap-3 w-full text-[11px] text-zinc-200 tabular-nums">
       <span className="w-9 text-right">{formatTime(ratio * duration)}</span>
       <div
         role="slider"
@@ -99,7 +99,7 @@ export function WaveformView() {
           setDragRatio(null);
         }}
         onPointerCancel={() => setDragRatio(null)}
-        className={`relative flex-1 min-w-0 h-7 flex items-center rounded touch-none ${
+        className={`relative flex-1 min-w-0 h-10 flex items-center rounded touch-none ${
           enabled ? 'cursor-pointer' : ''
         }`}
       >
@@ -109,7 +109,7 @@ export function WaveformView() {
               <span
                 key={i}
                 className={`flex-1 rounded-full max-md:even:hidden ${
-                  (i + 0.5) / bars.length <= ratio ? 'bg-indigo-400' : 'bg-white/20'
+                  (i + 0.5) / bars.length <= ratio ? 'bg-white/90' : 'bg-white/25'
                 }`}
                 style={{ height: `${peak * 100}%` }}
               />
@@ -117,7 +117,7 @@ export function WaveformView() {
           </div>
         ) : (
           <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
-            <div className="h-full bg-indigo-400" style={{ width: `${ratio * 100}%` }} />
+            <div className="h-full bg-white/85" style={{ width: `${ratio * 100}%` }} />
           </div>
         )}
       </div>

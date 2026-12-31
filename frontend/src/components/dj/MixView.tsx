@@ -76,7 +76,7 @@ export function MixView() {
   }, [plan, activeDeckId]);
 
   return (
-    <section aria-label="Mix view" className="glass rounded-2xl overflow-hidden">
+    <section aria-label="Mix view" className="glass rounded-3xl overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3 min-h-18">
         <MixStatus />
         {lastMix && !isCrossfading && (

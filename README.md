@@ -12,6 +12,7 @@ AutoMix AI plays your songs like a DJ set. It works out the tempo, beats, key, l
 - **Mixes around the singing**, using synced lyrics where there are any, and a small trained vocal detector otherwise.
 - **Four modes**: Normal, Assisted (suggests each mix and waits for your approval), AutoMix, and AI DJ (also picks new songs when the queue runs out).
 - **DJ Studio**: two decks with scrolling waveforms, beats and sections, EQ, tempo and volume, a crossfader, and a preview of the next mix.
+- **An interface of glass**: takes its colours from the cover of the song that is playing, with a full-window player and lyrics that follow along.
 - **Even loudness and no clipping**: songs are levelled, and a look-ahead limiter guards the output.
 - **Smart Shuffle**: orders songs by tempo, key, energy and how well they would mix.
 - **Library, playlists, and synced lyrics** from [LRCLIB](https://lrclib.net).
@@ -57,6 +58,7 @@ Open [http://localhost:5173](http://localhost:5173) and import some MP3, WAV or 
 | "AutoMix AI is already running with this library" | Another backend is still running. Press Ctrl+C in its terminal, then start again. |
 | Songs stopped playing after an update | An older backend is still running. Stop it and start the new one. |
 | The backend closes without an error while analyzing a song | Saved compiled code may be damaged. Stop the backend, and run in `backend`: `Get-ChildItem .venv\Lib\site-packages\librosa -Recurse -Include *.nbi,*.nbc \| Remove-Item` |
+| Songs show a coloured tile instead of their cover | The file may not contain one. If no song shows a cover, run `pip install -r requirements.txt` in `backend`, and restart the backend. |
 | You need an earlier database | See [Upgrading the database](docs/ARCHITECTURE.md#upgrading-the-database). |
 
 ---
@@ -79,5 +81,6 @@ This runs the backend tests, and the frontend lint, tests and build. GitHub runs
 - [Testing](docs/TESTING.md)
 - [Roadmap](docs/DEVELOPMENT_ROADMAP.md): what is done, and what could come next
 - [Project report](docs/PROJECT_REPORT.md): the audit, what changed, and the known limits
+- [Third-party work](THIRD_PARTY.md): what was adapted from other projects
 
 Built with FastAPI, SQLAlchemy, SQLite, librosa and scikit-learn; React, TypeScript, Vite, Tailwind CSS, Zustand and Web Audio.

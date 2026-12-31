@@ -89,10 +89,10 @@ export function DeckCard({ deckId }: { deckId: 'A' | 'B' }) {
   const progress = deck.duration > 0 ? deck.currentTime / deck.duration : 0;
 
   return (
-    <section aria-label={`Deck ${deckId}`} className="glass rounded-2xl p-5">
+    <section aria-label={`Deck ${deckId}`} className="glass rounded-3xl p-5">
       <header className="flex items-center gap-3">
         <span
-          className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center font-semibold text-[#0a0a0f]"
+          className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center font-semibold text-black/85"
           style={{ background: accent }}
         >
           {deckId}
@@ -115,7 +115,7 @@ export function DeckCard({ deckId }: { deckId: 'A' | 'B' }) {
           style={{ background: `conic-gradient(${accent} ${progress * 360}deg, rgba(255,255,255,0.1) 0)` }}
         >
           <div
-            className="w-full h-full rounded-full flex items-center justify-center animate-spin border-4 border-[#12121b]"
+            className="w-full h-full rounded-full flex items-center justify-center animate-spin border-4 border-black/50"
             style={{
               background: 'repeating-radial-gradient(circle, #17171f 0 3px, #0d0d13 3px 6px)',
               animationDuration: '3s',
@@ -143,7 +143,7 @@ export function DeckCard({ deckId }: { deckId: 'A' | 'B' }) {
           disabled={!track}
           onClick={() => void deckTogglePlay(deckId)}
           aria-label={`${deck.isPlaying ? 'Pause' : 'Play'} deck ${deckId}`}
-          className="justify-self-center w-12 h-12 rounded-full flex items-center justify-center text-[#0a0a0f] hover:brightness-110 disabled:opacity-40"
+          className="justify-self-center w-12 h-12 rounded-full flex items-center justify-center text-black/85 hover:brightness-110 disabled:opacity-40"
           style={{ background: accent }}
         >
           {deck.isPlaying ? (

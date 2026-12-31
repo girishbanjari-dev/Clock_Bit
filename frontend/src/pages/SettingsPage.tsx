@@ -1,16 +1,11 @@
 import { useId } from 'react';
 import type React from 'react';
+import { Check } from 'lucide-react';
+import { PageHeader } from '../components/common/PageHeader';
 import { SegmentedControl } from '../components/common/SegmentedControl';
 import { Slider } from '../components/common/Slider';
+import { PLAYER_MODES } from '../components/player/modes';
 import { usePlayerStore } from '../stores/usePlayerStore';
-import type { PlayerMode } from '../types';
-
-const MODES: { id: PlayerMode; title: string; desc: string }[] = [
-  { id: 'normal', title: 'Normal', desc: 'Songs play one after another, with no blending.' },
-  { id: 'assisted', title: 'Assisted', desc: 'Suggests the next song and how to mix it, and waits for your approval.' },
-  { id: 'smart-mix', title: 'AutoMix', desc: 'Matches tempo and beat, so each song flows into the next like a DJ set.' },
-  { id: 'ai-dj', title: 'AI DJ', desc: 'Like AutoMix, and picks more songs when the queue runs out.' },
-];
 
 const STYLES = [
   { value: 'smooth', label: 'Smooth' },
@@ -32,9 +27,9 @@ const SHORTCUTS = [
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="glass rounded-2xl p-5 sm:p-6">
-      <h2 className="mb-5 font-semibold">{title}</h2>
-      {children}
+    <section>
+      <h2 className="mb-2 px-4 text-sm font-semibold text-zinc-300">{title}</h2>
+      <div className="glass rounded-3xl overflow-hidden divide-y divide-white/[0.08] *:px-5 *:py-4">{children}</div>
     </section>
   );
 }
@@ -52,7 +47,7 @@ function Toggle({ title, desc, checked, onChange }: ToggleProps) {
     <div className="flex items-center justify-between gap-6">
       <label htmlFor={id} className="cursor-pointer">
         <span className="block text-sm font-medium">{title}</span>
-        <span className="block text-sm text-zinc-500">{desc}</span>
+        <span className="block text-sm text-zinc-300">{desc}</span>
       </label>
       <button
         id={id}
@@ -60,12 +55,12 @@ function Toggle({ title, desc, checked, onChange }: ToggleProps) {
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative w-11 h-6 shrink-0 rounded-full transition-colors ${
-          checked ? 'bg-indigo-500' : 'bg-white/15'
+        className={`relative w-14 h-7 shrink-0 rounded-full transition-colors ${
+          checked ? 'bg-indigo-500' : 'bg-white/20'
         }`}
       >
         <span
-          className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+          className={`absolute top-0.5 left-0.5 w-8 h-6 rounded-full bg-white shadow transition-transform ${
             checked ? 'translate-x-5' : ''
           }`}
         />
@@ -87,41 +82,33 @@ export function SettingsPage() {
   const player = usePlayerStore.getState();
 
   return (
-    <div className="max-w-3xl space-y-5">
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-zinc-500">Changes are saved as you make them.</p>
-      </div>
+    <div className="max-w-3xl space-y-7">
+      <PageHeader title="Settings" subtitle="Changes are saved as you make them." />
 
       <Section title="Playback">
-        <div role="radiogroup" aria-label="Playback mode" className="space-y-2">
-          {MODES.map(({ id, title, desc }) => (
+        <div role="radiogroup" aria-label="Playback mode" className="space-y-1 p-2!">
+          {PLAYER_MODES.map(({ value, label, desc }) => (
             <button
-              key={id}
+              key={value}
               type="button"
               role="radio"
-              aria-checked={mode === id}
-              onClick={() => player.setMode(id)}
-              className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left transition-colors ${
-                mode === id ? 'bg-indigo-500/10 border-indigo-400/50' : 'border-white/[0.08] hover:bg-white/[0.04]'
+              aria-checked={mode === value}
+              onClick={() => player.setMode(value)}
+              className={`w-full flex items-center gap-4 px-3.5 py-3 rounded-2xl text-left transition ${
+                mode === value ? 'glass-clear' : 'hover:bg-white/[0.06]'
               }`}
             >
-              <span
-                className={`mt-0.5 w-4 h-4 shrink-0 rounded-full border-2 ${
-                  mode === id ? 'border-indigo-400 bg-indigo-400 shadow-[inset_0_0_0_2px_#15151f]' : 'border-zinc-600'
-                }`}
-              />
-              <span>
-                <span className="block text-sm font-medium">{title}</span>
-                <span className="block text-sm text-zinc-500">{desc}</span>
+              <span className="flex-1">
+                <span className="block text-sm font-medium">{label}</span>
+                <span className="block text-sm text-zinc-300">{desc}</span>
               </span>
+              {mode === value && <Check size={18} className="shrink-0 text-indigo-200" />}
             </button>
           ))}
         </div>
       </Section>
 
       <Section title="Transitions">
-        <div className="space-y-6">
           <Toggle
             title="Automatic blend length"
             desc="Long blends for songs that fit well together, short ones for those that don't."
@@ -143,7 +130,7 @@ export function SettingsPage() {
                 onChange={player.setTransitionDuration}
                 className="w-full"
               />
-              <p className="mt-1 text-sm text-zinc-500">
+              <p className="mt-1 text-sm text-zinc-300">
                 Adjusted slightly to land on a beat, and never more than a quarter of the song.
               </p>
             </div>
@@ -168,11 +155,9 @@ export function SettingsPage() {
               />
             </div>
           </div>
-        </div>
       </Section>
 
       <Section title="Mixing">
-        <div className="space-y-5">
           <Toggle
             title="Even loudness"
             desc="Turns loud songs down, so none jumps out. Playback is a little quieter overall."
@@ -197,7 +182,6 @@ export function SettingsPage() {
             checked={beatMatching}
             onChange={player.setBeatMatching}
           />
-        </div>
       </Section>
 
       <Section title="Keyboard shortcuts">

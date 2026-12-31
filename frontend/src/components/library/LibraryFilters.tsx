@@ -19,7 +19,7 @@ const FORMATS: { value: Filters['format']; label: string }[] = [
 ];
 
 const SELECT =
-  'h-9 pl-3 pr-8 rounded-xl bg-white/[0.06] border border-white/10 text-sm text-zinc-200 hover:bg-white/10 [&>option]:bg-[#1b1b28]';
+  'h-9 pl-3.5 pr-8 rounded-full bg-white/[0.1] text-sm text-zinc-100 hover:bg-white/[0.15] [&>option]:bg-[#241f2a]';
 
 export function LibraryFilters({ filters, onChange }: { filters: Filters; onChange: (filters: Filters) => void }) {
   const currentTitle = usePlayerStore((s) => s.currentTrack?.title);
@@ -66,10 +66,10 @@ export function LibraryFilters({ filters, onChange }: { filters: Filters; onChan
           aria-pressed={filters.fitsCurrent}
           title={`Songs that can be beat-matched with ${currentTitle}, in a fitting key`}
           onClick={() => change({ fitsCurrent: !filters.fitsCurrent })}
-          className={`h-9 px-3 rounded-xl border text-sm transition-colors ${
+          className={`h-9 px-4 rounded-full text-sm transition ${
             filters.fitsCurrent
-              ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
-              : 'bg-white/[0.06] border-white/10 text-zinc-200 hover:bg-white/10'
+              ? 'glass-tint text-white'
+              : 'bg-white/[0.1] text-zinc-100 hover:bg-white/[0.15]'
           }`}
         >
           Mixes with current song

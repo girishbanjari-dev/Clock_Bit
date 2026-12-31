@@ -7,6 +7,7 @@ import { NO_FILTERS, passesFilters } from '../../utils/libraryFilter';
 import { Button } from '../common/Button';
 import { EmptyState } from '../common/EmptyState';
 import { LoadingSpinner } from '../common/LoadingSpinner';
+import { PageHeader } from '../common/PageHeader';
 import { ImportButton } from './ImportButton';
 import { LibraryFilters } from './LibraryFilters';
 import { TrackList } from './TrackList';
@@ -43,24 +44,23 @@ export function LibraryView() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+      <PageHeader
+        title="Songs"
+        subtitle={
+          <>
             {plural(visible.length, 'song')}
             {visible.length > 0 && ` · ${formatTotal(visible.reduce((sum, t) => sum + (t.duration || 0), 0))}`}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {visible.length > 1 && (
-            <Button variant="secondary" onClick={() => void handleSmartShuffle()}>
-              <Shuffle size={16} />
-              Smart Shuffle
-            </Button>
-          )}
-          <ImportButton />
-        </div>
-      </div>
+          </>
+        }
+      >
+        {visible.length > 1 && (
+          <Button variant="secondary" onClick={() => void handleSmartShuffle()}>
+            <Shuffle size={16} />
+            Smart Shuffle
+          </Button>
+        )}
+        <ImportButton />
+      </PageHeader>
 
       {tracks.length > 0 && <LibraryFilters filters={filters} onChange={setFilters} />}
 

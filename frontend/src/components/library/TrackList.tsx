@@ -62,7 +62,7 @@ export function TrackList({ tracks }: { tracks: Track[] }) {
     <>
       <table aria-rowcount={sorted.length + 1} className="w-full table-fixed text-left">
         <thead>
-          <tr className="text-xs text-zinc-500 border-b border-white/[0.06]">
+          <tr className="text-xs text-zinc-400 border-b border-white/[0.08]">
             {COLUMNS.map(({ key, label, className }) => (
               <th
                 key={key}

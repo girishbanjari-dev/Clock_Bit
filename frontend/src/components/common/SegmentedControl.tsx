@@ -18,7 +18,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className={`inline-flex gap-0.5 p-1 rounded-xl bg-white/[0.05] ${className}`}
+      className={`inline-flex gap-0.5 p-0.5 rounded-full bg-white/[0.09] ${className}`}
     >
       {options.map((option) => (
         <button
@@ -26,8 +26,8 @@ export function SegmentedControl<T extends string>({
           type="button"
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
-          className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-            value === option.value ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
+          className={`flex-1 px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
+            value === option.value ? 'glass-clear text-white' : 'text-zinc-300 hover:text-white'
           }`}
         >
           {option.label}

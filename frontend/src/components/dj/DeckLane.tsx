@@ -132,7 +132,7 @@ function Overview({ deckId, view, marker }: LaneProps & { view: DeckView | null 
             <span
               key={section.start}
               title={`${section.label}, ${formatTime(section.start)} to ${formatTime(section.end)}`}
-              className={`absolute inset-y-0 border-r border-[#0a0a0f] ${SECTION_COLORS[section.label] ?? 'bg-white/25'}`}
+              className={`absolute inset-y-0 border-r border-black/60 ${SECTION_COLORS[section.label] ?? 'bg-white/25'}`}
               style={{ left: share(section.start), width: share(section.end - section.start) }}
             />
           ))}
@@ -167,7 +167,7 @@ export function DeckLane({ deckId, marker }: LaneProps) {
     <div>
       <div className="flex items-center gap-2 px-3 py-1.5 text-xs">
         <span
-          className="w-5 h-5 shrink-0 rounded flex items-center justify-center text-[11px] font-semibold text-[#0a0a0f]"
+          className="w-5 h-5 shrink-0 rounded flex items-center justify-center text-[11px] font-semibold text-black/85"
           style={{ background: DECK_ACCENTS[deckId] }}
         >
           {deckId}

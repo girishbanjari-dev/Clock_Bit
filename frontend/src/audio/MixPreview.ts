@@ -18,6 +18,7 @@ export interface PreviewRequest {
   /** Loudness trims in dB. */
   trims: { from: number; to: number };
   curve: CrossfadeCurve;
+  loopPiece?: AudioBuffer | null;
 }
 
 const LEAD_IN_SECONDS = 6;
@@ -48,7 +49,7 @@ export class MixPreview {
   }
 
   /** @returns true if the preview played to its end, false if it was stopped or failed. */
-  public async play({ from, to, plan, trims, curve }: PreviewRequest): Promise<boolean> {
+  public async play({ from, to, plan, trims, curve, loopPiece }: PreviewRequest): Promise<boolean> {
     this.stop();
     const run = ++this.run;
     const stopped = () => run !== this.run;
@@ -66,7 +67,7 @@ export class MixPreview {
       await this.until(() => stopped() || !this.outgoing.isPlaying || this.outgoing.currentTime >= start);
       if (!stopped()) {
         const position = this.outgoing.currentTime;
-        const blend = fitBlend(plan, plan.duration, position, this.outgoing.duration - position);
+        const blend = fitBlend(plan, plan.duration, position, this.outgoing.duration - position, undefined, loopPiece);
         const mixed = await this.synchronizer.executeTransition(blend, 'A');
         const end = this.context.currentTime + LEAD_OUT_SECONDS;
         await this.until(() => stopped() || !this.incoming.isPlaying || this.context.currentTime >= end);

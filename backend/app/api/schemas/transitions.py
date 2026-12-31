@@ -18,6 +18,7 @@ class TransitionPlanRequest(BaseModel):
     )
     beat_matching: bool = Field(default=True, description="Line up beats and glide between tempos")
     bass_management: bool = Field(default=True, description="Enable automatic bass-swap EQ curves")
+    last_type: str | None = Field(default=None, description="How the last mix was made, for variety")
     vocal_protection: bool = Field(default=True, description="Enable vocal clash protection")
 
 
@@ -59,6 +60,7 @@ class TransitionPlanResponse(BaseModel):
     eq_automation: list[dict[str, Any]]
     filter_automation: list[dict[str, float]] = []
     echo: dict[str, float] | None = None
+    loop: dict[str, float] | None = None
     recommendations: list[str]
 
 

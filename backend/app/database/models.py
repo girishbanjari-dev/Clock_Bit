@@ -50,6 +50,8 @@ class Track(Base):
     duration: float = Column(Float, nullable=True)
     format: str = Column(String(10), nullable=False)
     file_size: int = Column(Integer, nullable=False)
+    # Main colour of the album cover as #rrggbb; empty if there is none, null if not looked for yet
+    cover_color: str = Column(String(7), nullable=True)
     file_hash: str = Column(String(64), nullable=False, unique=True, index=True)
     created_at: datetime = Column(DateTime, default=_utcnow, nullable=False)
     updated_at: datetime = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)

@@ -1,2 +1,2 @@
 export const TEXT_INPUT =
-  'w-full min-w-0 px-3 py-2 bg-white/[0.06] border border-white/10 rounded-xl text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-indigo-400/70';
+  'w-full min-w-0 px-3 py-2 bg-white/[0.1] rounded-xl text-sm text-white placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-white/40';

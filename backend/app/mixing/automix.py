@@ -11,7 +11,12 @@ Transition types:
     breakdown  The next song builds up under the quiet ending of the first.
     echo       Tempos too far apart: the first song stops on a bar line and echoes
                away while the next one starts.
+    loop       The song is sung to its end: it stays on a few of its bars without
+               vocals, thinner and thinner, while the next one arrives.
     soft_fade  A short, plain fade when nothing else fits.
+
+The loop, and not mixing twice in a row in the same way, are ideas from
+apple-music-rust (see THIRD_PARTY.md).
 """
 
 import math
@@ -47,6 +52,15 @@ LONGEST_BREAKDOWN_FADE = 12.0
 # Songs that open quieter than this would leave a hole after an echo
 STRONG_OPENING_DB = -12.0
 ECHO_BLEND_SECONDS = 1.0
+# How far back a loop may come from, how much of it may be sung, and how lively its
+# part of the song has to be
+LOOP_SEARCH_SECONDS = 90.0
+# Bar lines worked out from the end of a song only hold this far if its tempo drifts
+LOOP_SEARCH_DRIFTING = 40.0
+LOOP_SUNG_SHARE = 0.04
+LOOP_LEAST_ENERGY = 55.0
+LOOP_BARS = (4, 2, 1)
+LOOP_BLEND_BEATS = 16
 ECHO_LEAD_BEATS = 1.0
 ECHO_DELAY_BEATS = 0.75
 # A better blend is worth this many seconds of disturbed singing
@@ -106,7 +120,7 @@ def _vocal_conflict(blend: dict[str, Any], outgoing: list[Span] | None, incoming
         which both songs are sung at once. Unknown vocals count as no conflict.
     """
     cue, duration = blend["outgoing_start_cue"], blend["duration"]
-    if blend["type"] == "echo":
+    if blend["type"] in ("echo", "loop"):
         return _overlap(outgoing or [], cue, math.inf), 0.0
     still_full = STILL_FULL_OVERLAY if blend["shape"] == "overlay" else STILL_FULL
     faded = _overlap(outgoing or [], cue + duration * still_full, math.inf)
@@ -201,6 +215,58 @@ def _matched_blends(
     return blends
 
 
+def _loop_outs(
+    outgoing: dict[str, Any], incoming: dict[str, Any], counted: float, gap: float, vocals: list[Span] | None
+) -> list[dict[str, Any]]:
+    """Ways to hold a song that is sung to its end on some of its bars without vocals."""
+    if not vocals or gap > CLOSE_TEMPO_GAP:
+        return []
+    tail, head = outgoing["tail"], incoming["head"]
+    bar = 240.0 / tail["bpm"]
+    # From the first bar line after the last word, or the last one the song has
+    last_word = max(end for _, end in vocals)
+    cue = _bar_before(tail, min(last_word + bar * 0.95, outgoing["music_end"]))
+    duration = LOOP_BLEND_BEATS * 60.0 / tail["bpm"]
+    if cue <= 0 or cue > outgoing["duration"] - 0.3:
+        return []
+
+    sections = outgoing.get("structure", {}).get("sections", [])
+
+    def lively(start: float, end: float) -> bool:
+        middle = (start + end) / 2.0
+        return any(
+            s["start"] <= middle < s["end"] and s["energy"] >= LOOP_LEAST_ENERGY for s in sections
+        )
+
+    steady = outgoing["head"]["bpm"] == tail["bpm"]
+    farthest = LOOP_SEARCH_SECONDS if steady else LOOP_SEARCH_DRIFTING
+    for bars in LOOP_BARS:
+        length = bars * bar
+        # Whole loops back from the cue, so the place in the phrase stays the same
+        start = cue - length
+        while start > max(bar, cue - farthest):
+            end = start + length
+            clear = _overlap(vocals, start, end) <= LOOP_SUNG_SHARE * length
+            if clear and end <= outgoing["strong_end"] and lively(start, end):
+                return [{
+                    "type": "loop",
+                    "shape": "overlay",
+                    "beat_matched": True,
+                    "beats": LOOP_BLEND_BEATS,
+                    "outgoing_bpm": tail["bpm"],
+                    "incoming_bpm": round(counted, 3),
+                    "tempo_gap": gap,
+                    "duration": duration,
+                    "outgoing_start_cue": cue,
+                    "incoming_start_cue": head["downbeat"],
+                    "swap_time": duration / 2.0,
+                    "swap_length": 30.0 / tail["bpm"],
+                    "loop": {"start": round(start, 4), "length": round(length, 4)},
+                }]
+            start -= length
+    return []
+
+
 def _echo_outs(outgoing: dict[str, Any], incoming: dict[str, Any], gap: float) -> list[dict[str, Any]]:
     """Cuts on a bar line near the end, where the first song echoes away."""
     tail, head = outgoing["tail"], incoming["head"]
@@ -272,6 +338,7 @@ def plan_blend(
     outgoing_vocals: list[Span] | None = None,
     incoming_vocals: list[Span] | None = None,
     avoid_vocals: bool = True,
+    last_type: str | None = None,
 ) -> dict[str, Any]:
     """Choose where and for how long two songs overlap.
 
@@ -285,6 +352,7 @@ def plan_blend(
         outgoing_vocals: When the ending song is sung, or None if unknown.
         incoming_vocals: When the following song is sung, or None if unknown.
         avoid_vocals: Whether to plan around the singing, or only report on it.
+        last_type: How the last mix was made, to vary where two ways fit.
 
     Returns:
         Dict with cues, duration, bass swap timing and, for matched blends, tempos.
@@ -304,8 +372,10 @@ def plan_blend(
             long, short = BLEND_BEATS.get(style, BLEND_BEATS["balanced"])
             beats = long if harmonic_score >= CLASHING_KEYS_SCORE and gap <= CLOSE_TEMPO_GAP else short
             longest = min(longest, LONGEST_BLEND_SECONDS)
-        kind = "filter" if harmonic_score < FILTER_KEYS_SCORE else "bass_swap"
+        kind = "filter" if harmonic_score < FILTER_KEYS_SCORE or last_type == "bass_swap" else "bass_swap"
         options = _matched_blends(outgoing, incoming, counted, gap, beats, longest, kind)
+        if not target_duration:
+            options += _loop_outs(outgoing, incoming, counted, gap, outgoing_vocals)
     if not options:
         opens_strong = incoming["opening_db"] >= STRONG_OPENING_DB
         ends_strong = tail["steady"] and _quiet_ending(outgoing) < QUIET_ENDING_SECONDS
@@ -364,6 +434,12 @@ def build_filter_automation(blend: dict[str, Any]) -> list[dict[str, float]]:
     What clashes between two keys is mostly bass and melody, so the incoming song
     stays thin until the swap and the outgoing one is swept away after it.
     """
+    if blend["type"] == "loop":
+        return [
+            {"time_offset": 0.0, "deck_a": FILTER_OPEN, "deck_b": FILTER_THIN},
+            {"time_offset": round(blend["swap_time"], 3), "deck_a": FILTER_THIN / 2, "deck_b": FILTER_OPEN},
+            {"time_offset": round(blend["duration"], 3), "deck_a": FILTER_GONE, "deck_b": FILTER_OPEN},
+        ]
     if blend["type"] != "filter":
         return []
     swap, half = blend["swap_time"], blend["swap_length"] / 2.0
@@ -389,6 +465,8 @@ def describe_blend(blend: dict[str, Any]) -> str:
     """Explain the choice in one sentence for the listener."""
     if blend["type"] == "breakdown":
         return "The first song ends quietly, so the next one builds up underneath it."
+    if blend["type"] == "loop":
+        return "The first song is sung to the end, so it stays on a few bars without vocals while the next one arrives."
     if blend["type"] == "echo":
         return "The tempos don't match, so the first song stops on the beat and echoes away."
     if blend["beat_matched"]:
@@ -396,7 +474,7 @@ def describe_blend(blend: dict[str, Any]) -> str:
         glide = "at the same tempo" if blend["tempo_gap"] < 0.002 else f"gliding from {start:.0f} to {end:.0f} BPM"
         lined_up = f"Beats and bars line up for {blend['beats']} beats, {glide}"
         if blend["type"] == "filter":
-            return f"{lined_up}, with filters keeping the clashing keys apart."
+            return f"{lined_up}, with a filter sweep from one song to the other."
         return f"{lined_up}."
     if blend["matchable"]:
         return "The songs trade places in a short fade."

@@ -83,3 +83,19 @@ test('skipping fades at once and quickly', () => {
     assert.equal(blend.shape, 'blend');
   }
 });
+
+const held = plan({ transition_type: 'loop', loop: { start: 150, length: 8 }, duration: 8, outgoing_start_cue: 194 });
+const piece = {} as AudioBuffer;
+
+test('a loop may go on after the song itself has ended', () => {
+  const blend = fitBlend(held, 8, 192.5, 3.5, undefined, piece);
+  assert.equal(blend.loop, piece);
+  assert.equal(blend.duration, 8);
+  assert.equal(blend.sync?.outgoingCue, 194);
+  assert.equal(blend.sync?.hold, true);
+});
+
+test('without its bars, or too late for them, a loop becomes another mix', () => {
+  assert.equal(fitBlend(held, 8, 192.5, 3.5, undefined, null).loop, undefined);
+  assert.equal(fitBlend(held, 8, 195, 1, undefined, piece).loop, undefined);
+});

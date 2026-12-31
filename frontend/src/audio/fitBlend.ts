@@ -65,16 +65,44 @@ function moveToNextBar(plan: TransitionPlan, position: number): TransitionReques
 /**
  * @param position Where the outgoing song is now, in seconds.
  * @param remaining How much of it is left, in seconds.
+ * @param loopPiece The bars a song is held on, if the plan has a loop and they have loaded.
  * @param quick Set when skipping: fade right away, for at most this long.
  */
+function holdOnLoop(
+  plan: TransitionPlan,
+  position: number,
+  remaining: number,
+  piece: AudioBuffer
+): TransitionRequest | null {
+  const { loop, outgoing_bpm, incoming_bpm, outgoing_start_cue } = plan;
+  if (!loop || !outgoing_bpm || !incoming_bpm) return null;
+
+  const bar = 240 / outgoing_bpm;
+  const outgoingCue = outgoing_start_cue + barsToWait(outgoing_start_cue, bar, position) * bar;
+  // The loop goes on after the song itself has ended, but has to start before that
+  if (outgoingCue + 0.1 > position + remaining) return null;
+  return {
+    duration: plan.duration,
+    shape: plan.fade_shape,
+    incomingCue: plan.incoming_start_cue,
+    loop: piece,
+    eqAutomation: plan.eq_automation,
+    filterAutomation: plan.filter_automation,
+    sync: { outgoingBpm: outgoing_bpm, incomingBpm: incoming_bpm, outgoingCue, hold: true },
+  };
+}
+
 export function fitBlend(
   plan: TransitionPlan | null,
   fallbackDuration: number,
   position: number,
   remaining: number,
-  quick?: number
+  quick?: number,
+  loopPiece?: AudioBuffer | null
 ): TransitionRequest {
   if (plan && quick === undefined) {
+    const held = loopPiece ? holdOnLoop(plan, position, remaining, loopPiece) : null;
+    if (held) return held;
     const timed = moveToNextBar(plan, position) ?? moveEchoToNextBar(plan, position, remaining);
     if (timed) return timed;
   }

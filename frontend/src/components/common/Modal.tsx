@@ -27,7 +27,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
       aria-label={title}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="rise-in m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-white/10 bg-[#15151f] text-white shadow-2xl backdrop:bg-black/70"
+      className="liquid liquid-dense rise-in m-auto w-[calc(100%-2rem)] max-w-md rounded-[1.75rem] text-inherit backdrop:bg-black/45"
     >
       <div className="p-6">
         <div className="mb-4 flex items-center justify-between gap-4">

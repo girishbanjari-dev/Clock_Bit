@@ -4,7 +4,7 @@ import errno
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -22,6 +22,8 @@ from app.api.schemas.tracks import (
     TrackResponse,
 )
 from app.services import analysis_queue
+from app.services.cover_service import CoverSize, delete_covers, get_cover, store_cover
+from app.services.loop_clip import LONGEST_CLIP_SECONDS, cut_loop
 from app.services.track_service import (
     compute_file_hash,
     delete_track_caches,
@@ -122,6 +124,7 @@ def import_track(
         format=extension,
         file_size=file.size or saved_path.stat().st_size,
         file_hash=file_hash,
+        cover_color=store_cover(saved_path),
         # Recorded up front so clients know a result is on its way
         analysis=TrackAnalysis(analysis_status=AnalysisStatus.PENDING),
     )
@@ -242,6 +245,43 @@ def get_track_levels(track_id: int, db: Session = Depends(get_db)) -> TrackLevel
     )
 
 
+@router.get("/{track_id}/cover")
+def get_track_cover(
+    track_id: int,
+    size: CoverSize = Query("small", description="small (144 px) or large (720 px)"),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Get the album cover stored inside a track's audio file."""
+    track = db.query(Track).filter(Track.id == track_id).first()
+    cover = get_cover(track.audio_path, size) if track else None
+    if not cover:
+        raise HTTPException(status_code=404, detail="This song has no cover.")
+    # The app adds the file's hash to the address, so a cover never changes under it
+    return FileResponse(cover, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@router.get("/{track_id}/clip")
+def get_track_clip(
+    track_id: int,
+    start: float = Query(..., ge=0, description="Where the clip begins, in seconds"),
+    length: float = Query(..., gt=0, le=LONGEST_CLIP_SECONDS, description="Its length in seconds"),
+    follows: float | None = Query(None, ge=0, description="Where the song is when the clip takes over"),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Get a piece of a track as WAV that can be repeated without a click.
+
+    Transitions use it to hold a song on a few bars.
+    """
+    track = db.query(Track).filter(Track.id == track_id).first()
+    if not track or not track.audio_path.is_file():
+        raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
+    try:
+        clip = cut_loop(track.audio_path, start, length, follows)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return Response(clip, media_type="audio/wav", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.get("/{track_id}/stream")
 def stream_track(
     track_id: int,
@@ -302,6 +342,7 @@ def delete_track(
     # Then the files. Windows refuses to delete a file that is still being streamed;
     # that leaves an orphaned file, not a broken library entry.
     try:
+        delete_covers(audio_path)
         delete_track_file(audio_path)
         delete_track_caches(track_id)
     except OSError as exc:

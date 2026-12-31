@@ -13,19 +13,21 @@ interface DrawerProps {
 export function Drawer({ label, onClose, width, children }: DrawerProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+    <div className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4">
+      <div className="fade-in absolute inset-0 bg-black/30" onClick={onClose} />
       <aside
         role="dialog"
         aria-label={label}
-        className={`drawer-in relative flex flex-col w-full h-full bg-[#12121b] border-l border-white/[0.08] shadow-2xl ${width}`}
+        className={`liquid liquid-dense drawer-in relative flex flex-col w-full rounded-[1.75rem] overflow-hidden ${width}`}
       >
         {children}
       </aside>

@@ -22,7 +22,7 @@ export function TransitionHistoryCard() {
   }, [fetchTransitionHistory]);
 
   return (
-    <section aria-label="Recent transitions" className="glass rounded-2xl p-5 sm:p-6">
+    <section aria-label="Recent transitions" className="glass rounded-3xl p-5 sm:p-6">
       <h2 className="mb-3 font-semibold">Recent transitions</h2>
       {transitionHistory.length === 0 ? (
         <p className="py-4 text-sm text-zinc-500">Mixes appear here after they play.</p>
@@ -41,7 +41,7 @@ export function TransitionHistoryCard() {
               )}
               {item.transition_score != null && (
                 <span
-                  className={`px-1.5 py-0.5 rounded border text-[11px] font-semibold tabular-nums ${scoreTone(item.transition_score)}`}
+                  className={`px-1.5 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${scoreTone(item.transition_score)}`}
                 >
                   {Math.round(item.transition_score)}
                 </span>

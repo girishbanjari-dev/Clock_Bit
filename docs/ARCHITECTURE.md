@@ -38,6 +38,7 @@ The backend analyzes songs and plans mixes; the browser plays them. They share n
   - `storage/music/`: Original audio files (deduplicated by SHA-256).
   - `storage/waveforms/`: Pre-computed waveform peak data.
   - `storage/analysis/`: Raw acoustic feature caches.
+  - `storage/covers/`: Album covers taken from the audio files, in two sizes. Made again when missing.
   - `storage/database/`: SQLite database file (`automix.db`).
 
 #### Upgrading the database

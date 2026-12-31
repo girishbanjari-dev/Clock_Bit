@@ -127,6 +127,12 @@ Get normalized peak audio waveform data for frontend visual scrubbing.
 ### `GET /api/tracks/{id}/deck`
 Everything a DJ deck draws: a waveform with 50 points a second for bass, middle and treble (one byte per point, as base64), the beat grids, the sections, and when the song is sung. Beats, sections and vocals are empty until the song has been analyzed.
 
+### `GET /api/tracks/{id}/cover?size=small`
+The album cover inside the audio file as JPEG, `small` (144 px) or `large` (720 px). 404 if there is none. Tracks carry the cover's main colour as `cover_color`: `#rrggbb`, an empty string without a cover, or null if it was not looked for yet.
+
+### `GET /api/tracks/{id}/clip?start=…&length=…&follows=…`
+Up to 20 s of a song as WAV that repeats without a click. With `follows`, a position in the song, it is held to the level heard there.
+
 ### `GET /api/tracks/{id}/levels`
 The song's loudness (LUFS), its peak, and the gain that evens it out with the others.
 

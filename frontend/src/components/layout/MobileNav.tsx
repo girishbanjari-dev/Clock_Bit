@@ -1,24 +1,26 @@
+import { useLiquidGlass } from '../../hooks/useLiquidGlass';
 import { useUIStore } from '../../stores/useUIStore';
 import { NAV_ITEMS } from './navigation';
 
-/** Bottom tab bar that replaces the sidebar on narrow screens. */
+/** Floating tab bar that replaces the sidebar on narrow screens. */
 export function MobileNav() {
   const { activeView, setActiveView } = useUIStore();
+  const glass = useLiquidGlass<HTMLElement>();
 
   return (
-    <nav aria-label="Main" className="md:hidden flex bg-[#101018] border-t border-white/[0.06]">
+    <nav ref={glass} aria-label="Main" className="liquid md:hidden flex p-1 rounded-full">
       {NAV_ITEMS.map(({ view, icon: Icon, label }) => (
         <button
           key={view}
           type="button"
           onClick={() => setActiveView(view)}
           aria-current={activeView === view ? 'page' : undefined}
-          className={`flex-1 flex flex-col items-center gap-1 py-2 text-[11px] font-medium ${
-            activeView === view ? 'text-indigo-300' : 'text-zinc-500'
+          className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 py-1.5 rounded-full text-[10px] font-medium transition-colors ${
+            activeView === view ? 'glass-clear text-white' : 'text-zinc-300'
           }`}
         >
-          <Icon size={20} />
-          {label}
+          <Icon size={19} />
+          <span className="truncate max-w-full">{label}</span>
         </button>
       ))}
     </nav>

@@ -120,6 +120,7 @@ def plan_transition(
     vocal_protection: bool = True,
     precise: bool = True,
     beat_matching: bool = True,
+    last_type: str | None = None,
 ) -> dict[str, Any]:
     """Generate an intelligent, sample-accurate transition plan between two tracks.
 
@@ -135,6 +136,7 @@ def plan_transition(
             when only scoring many pairs, as it may have to read both files;
             songs that are already profiled are still judged by their blend.
         beat_matching: Whether to line up beats and glide between the tempos.
+        last_type: How the last mix was made, to vary where two ways fit.
 
     Returns:
         Complete transition plan dictionary with scores, cues, duration, and automation.
@@ -220,6 +222,7 @@ def plan_transition(
             outgoing_vocals=get_sung_spans(track_from, profile_from),
             incoming_vocals=get_sung_spans(track_to, profile_to),
             avoid_vocals=vocal_protection,
+            last_type=last_type,
         )
     else:
         duration = phrase_res["transition_duration"]
@@ -301,5 +304,6 @@ def plan_transition(
         "eq_automation": eq_automation,
         "filter_automation": build_filter_automation(blend),
         "echo": blend.get("echo"),
+        "loop": blend.get("loop"),
         "recommendations": recommendations,
     }

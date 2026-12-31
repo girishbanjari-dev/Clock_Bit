@@ -15,6 +15,7 @@ _storage = Path(tempfile.mkdtemp(prefix="automix-tests-"))
 os.environ["AUTOMIX_DATABASE_URL"] = f"sqlite:///{(_storage / 'test.db').as_posix()}"
 os.environ["AUTOMIX_MUSIC_STORAGE_PATH"] = str(_storage / "music")
 os.environ["AUTOMIX_WAVEFORM_PATH"] = str(_storage / "waveforms")
+os.environ["AUTOMIX_COVER_PATH"] = str(_storage / "covers")
 os.environ["AUTOMIX_ANALYSIS_PATH"] = str(_storage / "analysis")
 # Numba saves compiled code for later runs. Two processes writing it at once can damage
 # it, which would crash the app itself from then on, so the tests keep their own.

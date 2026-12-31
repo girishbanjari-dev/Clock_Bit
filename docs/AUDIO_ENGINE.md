@@ -34,10 +34,15 @@ The backend analyzes each song once (`mix_profile.py`): precise tempo and bar li
 | `breakdown` | The song ends with 5 s or more of quieter music | The next song builds up underneath it |
 | `bass_swap` | Both beats are steady, tempos within 16% | Beats lock while the tempo glides across; the bassline changes hands once |
 | `filter` | As above, but the keys clash | High-pass sweeps thin out each song in turn |
+| `loop` | Both beats are steady, tempos within 8%, and the song is sung to its end | The song stays on 1, 2 or 4 of its bars without singing, thinner and thinner, while the next one arrives |
 | `echo` | Tempos don't match, and the next song opens strongly | The song stops on a bar line and echoes away |
 | `soft_fade` | Anything else | A short fade |
 
 Songs that open quietly are laid over the outgoing song, which stays up longer (`overlay`). The start and length are chosen to avoid singing, using synced lyrics where there are any and the vocal detector otherwise. Songs that clearly move in four-bar phrases are mixed on a phrase line.
+
+Where a bass swap and a filter mix both fit, the one that was not used last is chosen.
+
+A loop is cut on the server (`loop_clip.py`) so that it repeats without a click, and is never more than 3 dB louder than what it follows. It replaces the song inside its deck, which plays on unheard to keep the beat lock going. The next song is held at the outgoing tempo, and returns to its own over 10 s after the mix. If the loop has not loaded in time, the songs are mixed beat-matched without it.
 
 ### Playback modes
 | Mode | What happens at the end of a song |

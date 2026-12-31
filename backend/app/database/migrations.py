@@ -61,9 +61,16 @@ def _store_file_names_instead_of_full_paths(db: sqlite3.Connection) -> None:
             db.execute("UPDATE tracks SET file_path = ? WHERE id = ?", (path.name, track_id))
 
 
+def _add_cover_color(db: sqlite3.Connection) -> None:
+    """Leave room for the main colour of each album cover."""
+    if "cover_color" not in _columns(db, "tracks"):
+        db.execute("ALTER TABLE tracks ADD COLUMN cover_color VARCHAR(7)")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _add_profile_version_and_indexes,
     _store_file_names_instead_of_full_paths,
+    _add_cover_color,
 ]
 
 

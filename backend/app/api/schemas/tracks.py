@@ -31,6 +31,7 @@ class TrackResponse(BaseModel):
     format: str
     file_size: int
     file_hash: str
+    cover_color: str | None = None
     created_at: datetime
     updated_at: datetime
     bpm: float | None = None
