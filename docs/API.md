@@ -21,6 +21,13 @@ Check application health status and backend version.
 }
 ```
 
+### `GET /api/status`
+How much background work is left: imported songs still to be analyzed, and songs being upgraded after an update. Everything is 0 when nothing is running.
+
+```json
+{ "analyzing": 2, "preparing": { "done": 43, "total": 99 } }
+```
+
 ---
 
 ## Tracks
@@ -117,6 +124,14 @@ Get normalized peak audio waveform data for frontend visual scrubbing.
 
 ---
 
+### `GET /api/tracks/{id}/deck`
+Everything a DJ deck draws: a waveform with 50 points a second for bass, middle and treble (one byte per point, as base64), the beat grids, the sections, and when the song is sung. Beats, sections and vocals are empty until the song has been analyzed.
+
+### `GET /api/tracks/{id}/levels`
+The song's loudness (LUFS), its peak, and the gain that evens it out with the others.
+
+---
+
 ## Transitions & DJ Intelligence
 
 ### `POST /api/transitions/plan`
@@ -139,6 +154,9 @@ Rank all library tracks by harmonic and BPM compatibility with the specified act
 
 ### `POST /api/transitions/history`
 Log an executed automated transition event with scores, durations, and user ratings.
+
+### `PATCH /api/transitions/history/{id}`
+Rate a transition that was played, from 1 to 5, or `null` to take the rating back. The app sends 5 for thumbs up and 1 for thumbs down.
 
 ### `GET /api/transitions/history`
 Retrieve recent transition execution logs and mixing metrics.

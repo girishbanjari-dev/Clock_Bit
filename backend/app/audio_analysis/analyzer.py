@@ -15,12 +15,10 @@ import librosa
 from app.config import settings
 from app.audio_analysis.bpm_detector import detect_bpm
 from app.audio_analysis.beat_detector import detect_beats
+from app.audio_analysis.deck_waveform import build_deck_waveform, save_deck_waveform
 from app.audio_analysis.key_detector import detect_key
-from app.audio_analysis.energy_analyzer import analyze_energy
 from app.audio_analysis.waveform_generator import generate_waveform_peaks
 from app.audio_analysis.mix_profile import profile_song, save_mix_profile
-from app.audio_analysis.vocal_detector import detect_vocal_activity
-from app.audio_analysis.phrase_classifier import classify_structure
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +43,18 @@ def analyze_track_audio(file_path: Path, track_id: int) -> dict[str, Any]:
     logger.info("Starting audio analysis for track ID %d (%s)...", track_id, file_path.name)
 
     # 1. Load audio signal (standard 22.05 kHz mono for music information retrieval)
-    y, sr = librosa.load(str(file_path), sr=22050, mono=True)
+    stereo, sr = librosa.load(str(file_path), sr=22050, mono=False)
+    y = stereo.mean(axis=0) if stereo.ndim == 2 else stereo
     duration = float(librosa.get_duration(y=y, sr=sr))
 
     # 2. Shared onset strength envelope
     onset_env = librosa.onset.onset_strength(y=y, sr=sr)
 
-    # 3. Engine 1: Beat grid for AutoMix, whose tempo is more precise than the tracker's
-    mix_profile = profile_song(file_path, y, int(sr))
+    # 3. Engine 1: Everything AutoMix needs: precise tempo and bars, loudness,
+    #    energy, singing, and sections
+    mix_profile = profile_song(file_path, stereo, int(sr))
     save_mix_profile(track_id, file_path, mix_profile)
+    save_deck_waveform(track_id, file_path, build_deck_waveform(y, int(sr)))
     bpm = mix_profile["bpm"] or detect_bpm(y=y, sr=sr, onset_envelope=onset_env)
 
     # 4. Engine 2: Beat Grid & Interval Detection
@@ -63,13 +64,13 @@ def analyze_track_audio(file_path: Path, track_id: int) -> dict[str, Any]:
     key_data = detect_key(y=y, sr=sr)
 
     # 6. Engine 4: Energy & Dynamics Analysis
-    energy_data = analyze_energy(y=y, sr=sr, onset_envelope=onset_env)
+    energy_data = mix_profile["energy"]
 
     # 7. Engine 5: Structure & Phrase Classification
-    structure_data = classify_structure(y=y, sr=sr, bpm=bpm)
+    structure_data = mix_profile["structure"]
 
     # 8. Engine 6: Vocal Activity Detection
-    vocal_data = detect_vocal_activity(y=y, sr=sr)
+    vocal_data = mix_profile["vocal_activity"]
 
     # 9. Waveform Peak Generation
     waveform_peaks = generate_waveform_peaks(y=y, num_peaks=200)

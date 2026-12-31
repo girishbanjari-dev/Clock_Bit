@@ -6,8 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.database.connection import get_db
-from app.database.models import AnalysisStatus, Track, TransitionHistory
+from app.database.models import AnalysisStatus, Track, TrackAnalysis, TransitionHistory
 from app.mixing.transition_planner import plan_transition
+from app.services.mix_profile_service import cached_mix_profile
+from app.services.vocal_timing import get_sung_spans
+from app.mixing.shortlist import SongIndex, closest
 from app.mixing.smart_shuffle import optimize_smart_shuffle
 from app.mixing.shuffle_config import SmartShuffleSettings
 from app.api.schemas.transitions import (
@@ -16,6 +19,7 @@ from app.api.schemas.transitions import (
     CompatibilityItemResponse,
     TransitionHistoryCreate,
     TransitionHistoryResponse,
+    TransitionRating,
     SmartShuffleRequest,
     SmartShuffleResponse,
     SmartShuffleItem,
@@ -25,14 +29,18 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/transitions", tags=["Transitions"])
 
+# How many of the closest songs have their mix planned to rank them
+MATCHES_PLANNED = 60
 
-def _shuffle_candidate(track: Track) -> dict[str, Any]:
+
+def _shuffle_candidate(track: Track, db: Session) -> dict[str, Any]:
     """Flatten a track and its analysis into the dict the shuffle engine scores.
 
     BPM, key and energy live on ``Track.analysis``; neutral defaults are used
     when a track has not been analyzed yet.
     """
     analysis = track.analysis
+    profile = cached_mix_profile(track)
     return {
         "id": track.id,
         "title": track.title,
@@ -44,7 +52,8 @@ def _shuffle_candidate(track: Track) -> dict[str, Any]:
         "energy": (analysis.energy if analysis else None) or 65.0,
         "phrase_boundaries": analysis.phrase_boundaries if analysis else None,
         "beat_positions": analysis.beat_positions if analysis else None,
-        "vocal_density": 0.20 if analysis and analysis.vocal_activity else 0.15,
+        "mix_profile": profile,
+        "sung": get_sung_spans(track, profile),
     }
 
 
@@ -79,7 +88,7 @@ def get_transition_plan(
         logger.exception("Failed to plan transition: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Transition planning failed: {exc}",
+            detail="The mix between these songs could not be planned.",
         )
 
 
@@ -102,13 +111,17 @@ def get_track_recommendations(
 
     # Only rank tracks that are already analyzed: planning an unanalyzed track
     # would run the full audio pipeline inside this request.
-    candidates = (
-        db.query(Track)
-        .options(joinedload(Track.analysis))
-        .filter(Track.id != track_id)
-        .filter(Track.analysis.has(analysis_status=AnalysisStatus.COMPLETED))
+    analyzed = (
+        db.query(TrackAnalysis.track_id, TrackAnalysis.bpm, TrackAnalysis.musical_key, TrackAnalysis.energy)
+        .filter(TrackAnalysis.track_id != track_id, TrackAnalysis.analysis_status == AnalysisStatus.COMPLETED)
         .all()
     )
+    own = current_track.analysis
+    closeness = SongIndex([(bpm, key, energy) for _, bpm, key, energy in analyzed]).closeness(
+        own.bpm if own else None, own.musical_key if own else None, own.energy if own else None
+    )
+    shortlist = [analyzed[i].track_id for i in closest(closeness, max(MATCHES_PLANNED, 2 * limit))]
+    candidates = db.query(Track).options(joinedload(Track.analysis), joinedload(Track.lyrics)).filter(Track.id.in_(shortlist)).all()
     results = []
 
     for cand in candidates:
@@ -142,6 +155,21 @@ def get_track_recommendations(
     return results[:limit]
 
 
+def _history_response(item: TransitionHistory) -> TransitionHistoryResponse:
+    return TransitionHistoryResponse(
+        id=item.id,
+        from_track_id=item.from_track_id,
+        from_track_title=item.from_track.title if item.from_track else f"Track {item.from_track_id}",
+        to_track_id=item.to_track_id,
+        to_track_title=item.to_track.title if item.to_track else f"Track {item.to_track_id}",
+        transition_score=item.transition_score,
+        transition_duration=item.transition_duration,
+        transition_type=item.transition_type,
+        user_rating=item.user_rating,
+        created_at=item.created_at,
+    )
+
+
 @router.post("/history", response_model=TransitionHistoryResponse, status_code=status.HTTP_201_CREATED)
 def record_transition_history(
     payload: TransitionHistoryCreate,
@@ -169,18 +197,21 @@ def record_transition_history(
     db.commit()
     db.refresh(history_item)
 
-    return TransitionHistoryResponse(
-        id=history_item.id,
-        from_track_id=history_item.from_track_id,
-        from_track_title=from_track.title,
-        to_track_id=history_item.to_track_id,
-        to_track_title=to_track.title,
-        transition_score=history_item.transition_score,
-        transition_duration=history_item.transition_duration,
-        transition_type=history_item.transition_type,
-        user_rating=history_item.user_rating,
-        created_at=history_item.created_at,
-    )
+    return _history_response(history_item)
+
+
+@router.patch("/history/{history_id}", response_model=TransitionHistoryResponse)
+def rate_transition(history_id: int, payload: TransitionRating, db: Session = Depends(get_db)) -> Any:
+    """Rate a transition that was played, or take the rating back."""
+    item = db.query(TransitionHistory).filter(TransitionHistory.id == history_id).first()
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Transition with ID {history_id} not found."
+        )
+    item.user_rating = payload.user_rating
+    db.commit()
+    db.refresh(item)
+    return _history_response(item)
 
 
 @router.get("/history", response_model=list[TransitionHistoryResponse])
@@ -196,25 +227,7 @@ def get_transition_history(
         .all()
     )
 
-    results = []
-    for h in items:
-        from_title = h.from_track.title if h.from_track else f"Track {h.from_track_id}"
-        to_title = h.to_track.title if h.to_track else f"Track {h.to_track_id}"
-        results.append(
-            TransitionHistoryResponse(
-                id=h.id,
-                from_track_id=h.from_track_id,
-                from_track_title=from_title,
-                to_track_id=h.to_track_id,
-                to_track_title=to_title,
-                transition_score=h.transition_score,
-                transition_duration=h.transition_duration,
-                transition_type=h.transition_type,
-                user_rating=h.user_rating,
-                created_at=h.created_at,
-            )
-        )
-    return results
+    return [_history_response(item) for item in items]
 
 
 @router.post("/smart-shuffle", response_model=SmartShuffleResponse)
@@ -233,18 +246,18 @@ def get_smart_shuffle_order(
     # Fetch track entities and analyses from database, preserving request order
     tracks = (
         db.query(Track)
-        .options(joinedload(Track.analysis))
+        .options(joinedload(Track.analysis), joinedload(Track.lyrics))
         .filter(Track.id.in_(track_ids))
         .all()
     )
     track_map = {t.id: t for t in tracks}
-    candidate_dicts = [_shuffle_candidate(track_map[tid]) for tid in track_ids if tid in track_map]
+    candidate_dicts = [_shuffle_candidate(track_map[tid], db) for tid in track_ids if tid in track_map]
 
     current_dict = None
     if payload.current_track_id:
         cur_track = db.query(Track).filter(Track.id == payload.current_track_id).first()
         if cur_track:
-            current_dict = _shuffle_candidate(cur_track)
+            current_dict = _shuffle_candidate(cur_track, db)
 
     custom_settings = SmartShuffleSettings(
         energy_preference=payload.energy_preference,  # type: ignore

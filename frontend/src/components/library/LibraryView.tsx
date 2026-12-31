@@ -3,25 +3,20 @@ import { Library, SearchX, Shuffle, WifiOff } from 'lucide-react';
 import { searchTracks, useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { formatTotal, plural } from '../../utils/format';
+import { NO_FILTERS, passesFilters } from '../../utils/libraryFilter';
 import { Button } from '../common/Button';
 import { EmptyState } from '../common/EmptyState';
 import { LoadingSpinner } from '../common/LoadingSpinner';
-import { SegmentedControl } from '../common/SegmentedControl';
 import { ImportButton } from './ImportButton';
+import { LibraryFilters } from './LibraryFilters';
 import { TrackList } from './TrackList';
-
-const FORMATS = [
-  { value: 'all', label: 'All' },
-  { value: 'mp3', label: 'MP3' },
-  { value: 'wav', label: 'WAV' },
-  { value: 'flac', label: 'FLAC' },
-] as const;
 
 const ANALYSIS_POLL_MS = 4000;
 
 export function LibraryView() {
   const { tracks, loading, error, searchQuery, setSearchQuery, fetchTracks } = useLibraryStore();
-  const [format, setFormat] = useState<(typeof FORMATS)[number]['value']>('all');
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const current = usePlayerStore((s) => s.currentTrack);
 
   useEffect(() => {
     void fetchTracks();
@@ -36,8 +31,8 @@ export function LibraryView() {
   }, [analyzing, fetchTracks]);
 
   const visible = useMemo(
-    () => searchTracks(tracks, searchQuery).filter((t) => format === 'all' || t.format.toLowerCase() === format),
-    [tracks, searchQuery, format]
+    () => searchTracks(tracks, searchQuery).filter((t) => passesFilters(t, filters, current)),
+    [tracks, searchQuery, filters, current]
   );
 
   const handleSmartShuffle = async () => {
@@ -57,7 +52,6 @@ export function LibraryView() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl label="Format" options={FORMATS} value={format} onChange={setFormat} />
           {visible.length > 1 && (
             <Button variant="secondary" onClick={() => void handleSmartShuffle()}>
               <Shuffle size={16} />
@@ -67,6 +61,8 @@ export function LibraryView() {
           <ImportButton />
         </div>
       </div>
+
+      {tracks.length > 0 && <LibraryFilters filters={filters} onChange={setFilters} />}
 
       {visible.length > 0 ? (
         <TrackList tracks={visible} />
@@ -95,14 +91,14 @@ export function LibraryView() {
               variant="secondary"
               onClick={() => {
                 setSearchQuery('');
-                setFormat('all');
+                setFilters(NO_FILTERS);
               }}
             >
               Show all songs
             </Button>
           }
         >
-          Try a different search or format.
+          Try a different search or fewer filters.
         </EmptyState>
       )}
     </div>

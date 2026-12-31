@@ -79,6 +79,25 @@ AutoMix AI follows a modern decoupled architecture separating real-time browser 
   - `storage/analysis/`: Raw acoustic feature caches.
   - `storage/database/`: SQLite database file (`automix.db`).
 
+#### Upgrading the database
+The schema version is kept in SQLite's `user_version`. When the server starts with an older database, `app/database/migrations.py`:
+
+1. copies it to `storage/database/backups/` (the five newest copies are kept),
+2. runs the missing migrations in one transaction, and
+3. checks that no rows were lost and nothing refers to a missing row.
+
+If anything fails, the database stays as it was and the server says why instead of starting. To go back to a backup, stop the server, delete `automix.db`, `automix.db-wal` and `automix.db-shm`, and copy the backup to `storage/database/automix.db`.
+
+To change the schema, update `models.py` and append a function to `MIGRATIONS`. Never edit the existing ones.
+
+Songs are stored by file name, relative to `storage/music/`, so the project folder can be moved.
+
+#### Background work
+Imported songs are analyzed one at a time by `analysis_queue.py`. Songs analyzed by an older version are upgraded in the background after a start (`mix_profile_service.py`). `GET /api/status` reports both.
+
+#### Large libraries
+Ranking songs compares tempo, key and energy for the whole library at once (`shortlist.py`), and plans the actual mix only for the closest ones. Long lists draw only the rows on screen (`useVisibleRows.ts`).
+
 ### 4. Audio Engine & Intelligence Layer (Phases 3–6)
 - **Signal Processing**: Librosa, NumPy, SciPy, SoundFile.
 - **Dual-Deck Playback**: Browser Web Audio API dual-deck playback with synchronized gain & EQ automation.

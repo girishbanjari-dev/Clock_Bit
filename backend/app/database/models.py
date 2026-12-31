@@ -2,6 +2,7 @@
 
 import enum
 from datetime import datetime, timezone
+from pathlib import Path
 
 from sqlalchemy import (
     Boolean,
@@ -10,12 +11,14 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
 )
 from sqlalchemy.orm import relationship
 
+from app.config import settings
 from app.database.connection import Base
 
 
@@ -42,6 +45,7 @@ class Track(Base):
     title: str = Column(String(500), nullable=False, index=True)
     artist: str = Column(String(500), nullable=True, index=True)
     album: str = Column(String(500), nullable=True)
+    # The name of a file in the music folder, or a full path to one elsewhere
     file_path: str = Column(String(1000), nullable=False, unique=True)
     duration: float = Column(Float, nullable=True)
     format: str = Column(String(10), nullable=False)
@@ -61,6 +65,11 @@ class Track(Base):
         "TransitionHistory", foreign_keys="TransitionHistory.to_track_id", back_populates="to_track", cascade="all, delete-orphan"
     )
 
+    @property
+    def audio_path(self) -> Path:
+        """Where the audio file is on this machine."""
+        return settings.music_storage_resolved / self.file_path
+
     def __repr__(self) -> str:
         return f"<Track(id={self.id}, title='{self.title}', artist='{self.artist}')>"
 
@@ -79,6 +88,8 @@ class TrackAnalysis(Base):
     beat_positions: str = Column(Text, nullable=True)  # JSON string
     phrase_boundaries: str = Column(Text, nullable=True)  # JSON string
     vocal_activity: str = Column(Text, nullable=True)  # JSON string
+    # Version of the mix profile these results come from
+    profile_version: int = Column(Integer, nullable=True)
     analysis_status: str = Column(
         Enum(AnalysisStatus, name="analysis_status_enum"),
         default=AnalysisStatus.PENDING,
@@ -116,10 +127,11 @@ class PlaylistTrack(Base):
     """Association table linking playlists to tracks with ordering."""
 
     __tablename__ = "playlist_tracks"
+    __table_args__ = (Index("ix_playlist_tracks_playlist_position", "playlist_id", "position"),)
 
     id: int = Column(Integer, primary_key=True, index=True, autoincrement=True)
     playlist_id: int = Column(Integer, ForeignKey("playlists.id", ondelete="CASCADE"), nullable=False)
-    track_id: int = Column(Integer, ForeignKey("tracks.id", ondelete="CASCADE"), nullable=False)
+    track_id: int = Column(Integer, ForeignKey("tracks.id", ondelete="CASCADE"), nullable=False, index=True)
     position: int = Column(Integer, nullable=False)
     added_at: datetime = Column(DateTime, default=_utcnow, nullable=False)
 
@@ -137,13 +149,13 @@ class TransitionHistory(Base):
     __tablename__ = "transition_history"
 
     id: int = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    from_track_id: int = Column(Integer, ForeignKey("tracks.id", ondelete="CASCADE"), nullable=False)
-    to_track_id: int = Column(Integer, ForeignKey("tracks.id", ondelete="CASCADE"), nullable=False)
+    from_track_id: int = Column(Integer, ForeignKey("tracks.id", ondelete="CASCADE"), nullable=False, index=True)
+    to_track_id: int = Column(Integer, ForeignKey("tracks.id", ondelete="CASCADE"), nullable=False, index=True)
     transition_score: float = Column(Float, nullable=True)
     transition_duration: float = Column(Float, nullable=True)
     transition_type: str = Column(String(50), nullable=True)
     user_rating: int = Column(Integer, nullable=True)
-    created_at: datetime = Column(DateTime, default=_utcnow, nullable=False)
+    created_at: datetime = Column(DateTime, default=_utcnow, nullable=False, index=True)
 
     # Relationships
     from_track = relationship("Track", foreign_keys=[from_track_id], back_populates="transitions_from")

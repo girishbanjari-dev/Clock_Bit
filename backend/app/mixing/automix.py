@@ -37,6 +37,9 @@ QUIET_OPENING_DB = -10.0
 STILL_FULL_OVERLAY = 0.65
 SWAP_POINT = 0.5
 SWAP_POINT_OVERLAY = 0.75
+PHRASE_BARS = 4
+# A blend may start this many bars early to land on a phrase, which is always enough
+EARLIEST_FOR_PHRASE = PHRASE_BARS - 1
 SHORTER_FADES = (4.0, 2.5)
 # Endings that stay quiet at least this long count as a breakdown
 QUIET_ENDING_SECONDS = 5.0
@@ -129,6 +132,15 @@ def _bar_before(tail: dict[str, Any], time: float) -> float:
     return tail["downbeat"] + math.floor((time - tail["downbeat"]) / bar) * bar
 
 
+def _on_phrase(song: dict[str, Any], cue: float) -> bool:
+    """Whether a four-bar phrase begins at this bar line."""
+    start = song.get("structure", {}).get("phrase_start")
+    if start is None:
+        return False
+    phrases = (cue - start) * song["tail"]["bpm"] / (240.0 * PHRASE_BARS)
+    return abs(phrases - round(phrases)) * PHRASE_BARS < 0.25
+
+
 def _matched_blends(
     outgoing: dict[str, Any],
     incoming: dict[str, Any],
@@ -178,11 +190,14 @@ def _matched_blends(
         usual, latest = (0.0, 0.4) if shape == "overlay" else (0.25, 0.5)
         usual_end = min(outgoing["duration"] - 0.3, outgoing["music_end"] + duration * usual)
         latest_end = min(outgoing["duration"] - 0.3, outgoing["music_end"] + duration * latest)
-        cue = _bar_before(tail, usual_end - duration)
-        while cue + duration <= latest_end:
-            if cue > 0:
-                blends.append(blend(style, beats, cue))
-            cue += bar
+        usual_cue = _bar_before(tail, usual_end - duration)
+        later = int(max(0.0, latest_end - duration - usual_cue) / bar)
+        cues = [usual_cue + n * bar for n in range(later + 1)]
+        phrases = [c for c in (usual_cue + n * bar for n in range(-EARLIEST_FOR_PHRASE, later + 1)) if _on_phrase(outgoing, c)]
+        if phrases:
+            nearest = min(phrases, key=lambda c: abs(c - usual_cue))
+            cues = [nearest, *(c for c in cues if c != nearest)]
+        blends += [blend(style, beats, c) for c in cues if c > 0]
     return blends
 
 
@@ -256,6 +271,7 @@ def plan_blend(
     beat_matching: bool = True,
     outgoing_vocals: list[Span] | None = None,
     incoming_vocals: list[Span] | None = None,
+    avoid_vocals: bool = True,
 ) -> dict[str, Any]:
     """Choose where and for how long two songs overlap.
 
@@ -268,6 +284,7 @@ def plan_blend(
         beat_matching: Whether the listener wants beats lined up at all.
         outgoing_vocals: When the ending song is sung, or None if unknown.
         incoming_vocals: When the following song is sung, or None if unknown.
+        avoid_vocals: Whether to plan around the singing, or only report on it.
 
     Returns:
         Dict with cues, duration, bass swap timing and, for matched blends, tempos.
@@ -303,10 +320,13 @@ def plan_blend(
 
     conflicts = [sum(_vocal_conflict(o, outgoing_vocals, incoming_vocals)) for o in options]
     least = min(conflicts)
-    blend = next(o for o, c in zip(options, conflicts) if c <= least + VOCAL_TOLERANCE)
+    blend = options[0]
+    if avoid_vocals:
+        blend = next(o for o, c in zip(options, conflicts) if c <= least + VOCAL_TOLERANCE)
 
     faded, shared = _vocal_conflict(blend, outgoing_vocals, incoming_vocals)
     blend["matchable"] = matchable
+    blend["on_phrase"] = tail["steady"] and _on_phrase(outgoing, blend["outgoing_start_cue"])
     blend["faded_vocals"] = None if outgoing_vocals is None else faded
     blend["shared_vocals"] = None if outgoing_vocals is None or incoming_vocals is None else shared
     return blend
@@ -361,7 +381,7 @@ def describe_vocals(blend: dict[str, Any]) -> str | None:
     if faded is None:
         return None
     if faded + (shared or 0.0) <= 0.5:
-        return "Timed from the lyrics to stay clear of the singing."
+        return "Timed to stay clear of the singing."
     return "The singing runs to the very end, so the blend overlaps it as little as it can."
 
 

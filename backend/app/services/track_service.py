@@ -131,7 +131,7 @@ def is_inside_music_storage(path: Path) -> bool:
     return path.resolve().is_relative_to(settings.music_storage_resolved)
 
 
-def delete_track_file(file_path: str) -> bool:
+def delete_track_file(file_path: Path | str) -> bool:
     """Delete a track's audio file from storage safely.
 
     Verifies the file path is contained within the managed storage directory.
@@ -161,6 +161,7 @@ def delete_track_caches(track_id: int) -> None:
     for directory in (settings.waveform_path_resolved, settings.analysis_path_resolved):
         (directory / f"{track_id}.json").unlink(missing_ok=True)
     (settings.analysis_path_resolved / f"{track_id}.mix.json").unlink(missing_ok=True)
+    (settings.waveform_path_resolved / f"{track_id}.deck.json").unlink(missing_ok=True)
 
 
 def extract_audio_metadata(file_path: Path, original_filename: str) -> dict:

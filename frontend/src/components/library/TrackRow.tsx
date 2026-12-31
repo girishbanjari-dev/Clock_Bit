@@ -49,6 +49,7 @@ export const TrackRow = memo(function TrackRow({ track, allTracks, onAddToPlayli
 
   return (
     <tr
+      data-row
       onDoubleClick={handlePlay}
       className={`group border-b border-white/[0.04] last:border-0 ${
         isCurrent ? 'bg-indigo-500/10' : 'hover:bg-white/[0.04]'

@@ -8,10 +8,10 @@ import json
 import logging
 import queue
 import threading
-from pathlib import Path
 
 from app.audio_analysis.analyzer import analyze_track_audio
 from app.audio_analysis.gate import heavy_audio_work
+from app.audio_analysis.mix_profile import PROFILE_VERSION
 from app.database.connection import SessionLocal
 from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.services.track_service import delete_track_caches
@@ -35,6 +35,11 @@ def submit(track_id: int) -> None:
         if _worker is None:
             _worker = threading.Thread(target=_work, name="track-analysis", daemon=True)
             _worker.start()
+
+
+def songs_left() -> int:
+    """How many songs are waiting or being analyzed."""
+    return _waiting.unfinished_tasks
 
 
 def wait_until_idle() -> None:
@@ -75,9 +80,9 @@ def analyze_track(track_id: int) -> None:
         analysis.analysis_status = AnalysisStatus.PROCESSING
         db.commit()
 
-        audio_path = Path(track.file_path)
+        audio_path = track.audio_path
         if not audio_path.exists():
-            logger.error("Audio file %s not found on disk", track.file_path)
+            logger.error("Audio file %s not found on disk", audio_path)
             analysis.analysis_status = AnalysisStatus.FAILED
             db.commit()
             return
@@ -92,6 +97,7 @@ def analyze_track(track_id: int) -> None:
         analysis.beat_positions = json.dumps(res["beat_positions"])
         analysis.phrase_boundaries = json.dumps(res.get("phrase_boundaries", {}))
         analysis.vocal_activity = json.dumps(res.get("vocal_activity", {}))
+        analysis.profile_version = PROFILE_VERSION
         analysis.analysis_status = AnalysisStatus.COMPLETED
 
         # If track duration was missing or 0, update it

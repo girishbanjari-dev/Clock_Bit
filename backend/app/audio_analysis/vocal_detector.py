@@ -1,154 +1,171 @@
-"""AutoMix AI — Vocal Activity Detection (VAD) Engine.
+"""AutoMix AI — Vocal Activity Detection.
 
-Analyzes vocal formant frequency bands (300 Hz – 3400 Hz), harmonic-to-noise ratio,
-and spectral flatness to estimate vocal activity probability across time frames.
-Identifies vocal segments, vocal-free intro/outro zones, and vocal collision risk.
+A small trained model decides, four times a second, whether someone is singing. It
+is a logistic regression over timbre, stereo width and tonality, each compared with
+the rest of the same song. ``scripts/train_vocal_model.py`` trains it from songs
+with synced lyrics and reports how well it does on songs it has not seen.
 """
 
+import json
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
-import numpy as np
+
 import librosa
-from scipy.ndimage import median_filter
+import numpy as np
+from scipy.ndimage import uniform_filter1d
+
+MODEL_FILE = Path(__file__).parent / "models" / "vocal_model.json"
+
+SAMPLE_RATE = 22050
+STEP_SECONDS = 0.25
+N_FFT = 2048
+HOP = 512
+N_MELS = 64
+N_MFCC = 20
+STEREO_BANDS = 16
+TONALITY_BANDS = 8
+# Steps averaged around each moment, for what the music is doing at large
+CONTEXT_STEPS = (5, 13)
+# Moments this far below the loudest one say nothing about the song's usual sound
+QUIET_DB = 45.0
+# With less difference than this between the channels, a file is mono in all but name
+MONO_BELOW = 1e-6
+
+SMOOTHING_STEPS = 7
+VOCAL_THRESHOLD = 0.5
+SHORTEST_VOCAL = 1.0
+SHORTEST_PAUSE = 0.75
+INTRO_SECONDS = 25.0
+OUTRO_SECONDS = 30.0
+INSTRUMENTAL_BELOW = 0.35
 
 
-# Neighbouring frames and frequency bins compared to tell tones from drum hits
-MEDIAN_SPAN = 31
-MEDIAN_HOP = 512
-PERCUSSIVE_MARGIN = 1.0
+def stereo_columns() -> np.ndarray:
+    """Which features describe stereo width; they are empty for mono files."""
+    per_moment = 2 * (N_MFCC + STEREO_BANDS + TONALITY_BANDS) + N_MFCC + 1
+    base = np.zeros(per_moment, dtype=bool)
+    for start in (N_MFCC, N_MFCC + STEREO_BANDS + TONALITY_BANDS + N_MFCC):
+        base[start : start + STEREO_BANDS] = True
+    return np.tile(base, 1 + len(CONTEXT_STEPS))
 
 
-def _harmonic_frames(y: np.ndarray, n_fft: int, hop_length: int) -> np.ndarray:
-    """Magnitude spectrum of the harmonic part of a song, every hop_length samples.
-
-    Median filtering, as in librosa's HPSS, but only for the frames that are used:
-    separating the whole song took most of a gigabyte and most of the analysis time.
-    """
-    half = MEDIAN_SPAN // 2
-    reach = half * MEDIAN_HOP
-    padded = np.pad(y, reach + n_fft // 2)
-    window = np.hanning(n_fft + 1)[:-1].astype(np.float32)
-    offsets = np.arange(MEDIAN_SPAN) * MEDIAN_HOP
-    frames = []
-    for start in range(0, len(y) + 1, hop_length):
-        blocks = np.stack([padded[start + o : start + o + n_fft] for o in offsets])
-        around = np.abs(np.fft.rfft(blocks * window, axis=1)).astype(np.float32)
-        current = around[half]
-        tonal = np.median(around, axis=0)
-        percussive = median_filter(current, size=MEDIAN_SPAN, mode="reflect")
-        mask = librosa.util.softmask(tonal, percussive * PERCUSSIVE_MARGIN, power=2.0, split_zeros=True)
-        frames.append(current * mask)
-    return np.stack(frames, axis=1)
-
-
-def detect_vocal_activity(
-    y: np.ndarray,
-    sr: int,
-    frame_length_sec: float = 0.5,
-) -> dict[str, Any]:
-    """Detect vocal activity probability curve and identify vocal-free mixing zones.
+def vocal_features(y: np.ndarray, sr: int) -> np.ndarray:
+    """Describe the sound every STEP_SECONDS, relative to the rest of the song.
 
     Args:
-        y: Audio time series.
+        y: Mono samples, or stereo as (2, samples). Lead vocals are usually mixed to
+            the centre, which only stereo shows.
         sr: Sample rate.
-        frame_length_sec: Analysis frame window size in seconds.
+    """
+    if sr != SAMPLE_RATE:
+        y = librosa.resample(y, orig_sr=sr, target_sr=SAMPLE_RATE)
+    left, right = (y[0], y[1]) if y.ndim == 2 else (y, y)
+    bank = librosa.filters.mel(sr=SAMPLE_RATE, n_fft=N_FFT, n_mels=N_MELS, fmin=80, fmax=8000)
+
+    def mel_power(signal: np.ndarray) -> np.ndarray:
+        return bank @ (np.abs(librosa.stft(signal, n_fft=N_FFT, hop_length=HOP)) ** 2)
+
+    mid, side = mel_power((left + right) / 2), mel_power((left - right) / 2)
+    top = float(mid.max()) + 1e-12
+    frames = mid.shape[1]
+
+    timbre = librosa.feature.mfcc(S=librosa.power_to_db(mid), n_mfcc=N_MFCC)
+    if side.max() > MONO_BELOW * top:
+        width = np.log((mid + 1e-8 * top) / (side + 1e-8 * top)).reshape(STEREO_BANDS, -1, frames).mean(axis=1)
+    else:
+        width = np.zeros((STEREO_BANDS, frames))
+    bands = mid.reshape(TONALITY_BANDS, -1, frames)
+    tonality = np.exp(np.log(bands + 1e-6 * top).mean(axis=1)) / (bands.mean(axis=1) + 1e-9)
+    sound = np.vstack([timbre, width, tonality])
+    movement = np.abs(np.diff(timbre, axis=1, prepend=timbre[:, :1]))
+    level = librosa.power_to_db(mid.sum(axis=0))[None]
+
+    steps = max(1, int(y.shape[-1] / SAMPLE_RATE / STEP_SECONDS))
+    centres = ((np.arange(steps) + 0.5) * STEP_SECONDS * SAMPLE_RATE / HOP).astype(int)
+    reach = int(0.25 * SAMPLE_RATE / HOP)
+    first = np.clip(centres - reach, 0, frames - 1)
+    last = np.clip(centres + reach, 1, frames)
+
+    def averaged(values: np.ndarray) -> np.ndarray:
+        total = np.cumsum(np.pad(values.astype(np.float64), ((0, 0), (1, 0))), axis=1)
+        return (total[:, last] - total[:, first]) / (last - first)
+
+    mean = averaged(sound)
+    spread = np.sqrt(np.maximum(0.0, averaged(sound**2) - mean**2))
+    moments = np.vstack([mean, spread, averaged(movement), averaged(level)]).T
+
+    playing = moments[:, -1] > moments[:, -1].max() - QUIET_DB
+    usual = np.median(moments[playing], axis=0)
+    # A feature that never changes, like width in a mono file, carries no information
+    scale = moments[playing].std(axis=0)
+    relative = np.where(scale > 1e-4, (moments - usual) / np.maximum(scale, 1e-4), 0.0)
+    context = [uniform_filter1d(relative, size, axis=0, mode="nearest") for size in CONTEXT_STEPS]
+    return np.hstack([relative, *context]).astype(np.float32)
+
+
+@lru_cache(maxsize=1)
+def _model() -> dict[str, Any]:
+    raw = json.loads(MODEL_FILE.read_text(encoding="utf-8"))
+    return {"weights": np.array(raw["weights"]), "bias": raw["bias"]}
+
+
+def smooth_probability(probability: np.ndarray) -> np.ndarray:
+    """Even out flicker between neighbouring moments."""
+    return uniform_filter1d(probability, SMOOTHING_STEPS, mode="nearest")
+
+
+def vocal_probability(y: np.ndarray, sr: int) -> np.ndarray:
+    """Probability that someone is singing, every STEP_SECONDS."""
+    model = _model()
+    score = vocal_features(y, sr) @ model["weights"] + model["bias"]
+    return smooth_probability(1.0 / (1.0 + np.exp(-np.clip(score, -30, 30))))
+
+
+def spans_from_probability(probability: np.ndarray, duration: float) -> list[tuple[float, float]]:
+    """Turn the probability curve into the spans that are sung."""
+    singing = np.concatenate([[False], probability > VOCAL_THRESHOLD, [False]])
+    edges = np.flatnonzero(np.diff(singing.astype(int))) * STEP_SECONDS
+    spans: list[tuple[float, float]] = []
+    for start, end in zip(edges[::2], edges[1::2]):
+        if spans and start - spans[-1][1] < SHORTEST_PAUSE:
+            spans[-1] = (spans[-1][0], float(end))
+        else:
+            spans.append((float(start), float(end)))
+    return [(a, min(b, duration)) for a, b in spans if b - a >= SHORTEST_VOCAL]
+
+
+def detect_vocal_activity(y: np.ndarray, sr: int) -> dict[str, Any]:
+    """Find where a song is sung.
+
+    Args:
+        y: Mono samples, or stereo as (2, samples).
+        sr: Sample rate.
 
     Returns:
         Dict containing:
-            - vocal_density (float): Overall vocal fraction (0.0 - 1.0)
-            - intro_vocal_prob (float): Vocal presence probability during first 20s
-            - outro_vocal_prob (float): Vocal presence probability during last 30s
-            - is_intro_instrumental (bool): True if intro is clean for mixing
-            - is_outro_instrumental (bool): True if outro is clean for mixing
-            - vocal_segments (list[dict]): Time spans of detected vocal activity
+            - vocal_density (float): Share of the song that is sung
+            - intro_vocal_prob, outro_vocal_prob (float): Average vocal probability
+              over the first 25 and last 30 seconds
+            - is_intro_instrumental, is_outro_instrumental (bool)
+            - vocal_segments (list[dict]): Spans that are sung
     """
-    duration = float(librosa.get_duration(y=y, sr=sr))
-    if duration <= 0:
-        return {
-            "vocal_density": 0.0,
-            "intro_vocal_prob": 0.0,
-            "outro_vocal_prob": 0.0,
-            "is_intro_instrumental": True,
-            "is_outro_instrumental": True,
-            "vocal_segments": [],
-        }
+    duration = y.shape[-1] / sr
+    if duration < 1.0 or not np.any(y):
+        probability = np.zeros(max(1, int(duration / STEP_SECONDS)))
+    else:
+        probability = vocal_probability(y, sr)
 
-    # 1. Spectrum of the tonal (harmonic) part, at one frame per time step
-    hop_length = int(sr * frame_length_sec)
-    n_fft = min(2048, len(y))
-    if len(y) < n_fft:
-        return {
-            "vocal_density": 0.2,
-            "intro_vocal_prob": 0.1,
-            "outro_vocal_prob": 0.1,
-            "is_intro_instrumental": True,
-            "is_outro_instrumental": True,
-            "vocal_segments": [],
-        }
-
-    spec = _harmonic_frames(y, n_fft, hop_length)
-    freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
-
-    # 3. Vocal formant mask: 300 Hz to 3400 Hz
-    vocal_bin_mask = (freqs >= 300) & (freqs <= 3400)
-    vocal_energy = np.sum(spec[vocal_bin_mask, :], axis=0)
-    total_energy = np.sum(spec, axis=0) + 1e-6
-    vocal_ratio = vocal_energy / total_energy
-
-    # 4. Spectral flatness in vocal band (vocals have lower flatness than percussion/noise)
-    flatness = librosa.feature.spectral_flatness(S=spec)[0]
-
-    min_len = min(len(vocal_ratio), len(flatness))
-    vocal_ratio = vocal_ratio[:min_len]
-    flatness = flatness[:min_len]
-
-    # Vocal probability proxy: high vocal-band energy ratio + low flatness (tonal structure)
-    vocal_prob = vocal_ratio * (1.0 - np.clip(flatness * 2.0, 0.0, 1.0))
-    vocal_prob = np.clip(vocal_prob / (np.percentile(vocal_prob, 90) + 1e-6), 0.0, 1.0)
-
-    # 5. Segment into vocal vs non-vocal sections (threshold = 0.45)
-    threshold = 0.45
-    is_vocal = vocal_prob > threshold
-    times = librosa.frames_to_time(np.arange(min_len), sr=sr, hop_length=hop_length)
-
-    vocal_segments = []
-    in_segment = False
-    seg_start = 0.0
-
-    for i, active in enumerate(is_vocal):
-        t = float(times[i])
-        if active and not in_segment:
-            in_segment = True
-            seg_start = t
-        elif not active and in_segment:
-            in_segment = False
-            if t - seg_start >= 1.0:  # Minimum 1 sec duration
-                vocal_segments.append({
-                    "start": round(seg_start, 2),
-                    "end": round(t, 2),
-                    "duration": round(t - seg_start, 2),
-                })
-    if in_segment:
-        vocal_segments.append({
-            "start": round(seg_start, 2),
-            "end": round(duration, 2),
-            "duration": round(duration - seg_start, 2),
-        })
-
-    # Overall metrics
-    vocal_density = round(float(np.mean(is_vocal)), 2)
-
-    # Intro (first 25s) & Outro (last 30s) analysis
-    intro_mask = times <= 25.0
-    outro_mask = times >= max(0.0, duration - 30.0)
-
-    intro_prob = round(float(np.mean(vocal_prob[intro_mask])) if np.any(intro_mask) else 0.0, 2)
-    outro_prob = round(float(np.mean(vocal_prob[outro_mask])) if np.any(outro_mask) else 0.0, 2)
-
+    spans = spans_from_probability(probability, duration)
+    intro = round(float(probability[: int(INTRO_SECONDS / STEP_SECONDS)].mean()), 2)
+    outro = round(float(probability[-int(OUTRO_SECONDS / STEP_SECONDS) :].mean()), 2)
     return {
-        "vocal_density": vocal_density,
-        "intro_vocal_prob": intro_prob,
-        "outro_vocal_prob": outro_prob,
-        "is_intro_instrumental": intro_prob < 0.35,
-        "is_outro_instrumental": outro_prob < 0.35,
-        "vocal_segments": vocal_segments[:20],
+        "vocal_density": round(sum(b - a for a, b in spans) / max(duration, 1e-6), 2),
+        "intro_vocal_prob": intro,
+        "outro_vocal_prob": outro,
+        "is_intro_instrumental": intro < INSTRUMENTAL_BELOW,
+        "is_outro_instrumental": outro < INSTRUMENTAL_BELOW,
+        "vocal_segments": [
+            {"start": round(a, 2), "end": round(b, 2), "duration": round(b - a, 2)} for a, b in spans
+        ],
     }

@@ -88,6 +88,12 @@ class TransitionHistoryCreate(BaseModel):
     user_rating: int | None = Field(default=None, ge=1, le=5)
 
 
+class TransitionRating(BaseModel):
+    """A listener's opinion of a transition; null takes it back."""
+
+    user_rating: int | None = Field(ge=1, le=5)
+
+
 class TransitionHistoryResponse(BaseModel):
     """Stored transition record."""
 

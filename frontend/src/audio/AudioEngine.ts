@@ -9,6 +9,7 @@ import type { Track } from '../types';
 import { AudioDeck } from './AudioDeck';
 import { CrossfadeEngine } from './CrossfadeEngine';
 import limiterUrl from './limiter.worklet.js?url&no-inline';
+import { MixPreview } from './MixPreview';
 import { BeatSynchronizer, type TransitionRequest } from './BeatSynchronizer';
 
 export class AudioEngine {
@@ -26,6 +27,8 @@ export class AudioEngine {
 
   private crossfadeGainA: GainNode;
   private crossfadeGainB: GainNode;
+
+  private _preview: MixPreview | null = null;
 
   public activeDeckId: 'A' | 'B' = 'A';
   private _masterVolume = 0.75;
@@ -116,6 +119,12 @@ export class AudioEngine {
       deck.onEnded = () => this.onEndedCallback?.(deck.id);
       deck.onError = () => this.onErrorCallback?.(deck.id);
     }
+  }
+
+  /** Plays transitions on the side; created the first time it is needed. */
+  public get preview(): MixPreview {
+    this._preview ??= new MixPreview(this.audioContext, this.masterGain);
+    return this._preview;
   }
 
   public getDeck(id: 'A' | 'B'): AudioDeck {

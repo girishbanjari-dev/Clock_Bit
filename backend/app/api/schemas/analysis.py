@@ -32,6 +32,37 @@ class AnalysisQueuedResponse(BaseModel):
     status: str
 
 
+class BeatGrid(BaseModel):
+    """Evenly spaced beats, four to the bar, valid between two times."""
+
+    start: float
+    end: float
+    bpm: float
+    downbeat: float
+
+
+class SongSection(BaseModel):
+    """A named part of a song."""
+
+    start: float
+    end: float
+    label: str
+    energy: float
+
+
+class DeckViewResponse(BaseModel):
+    """Everything a deck draws: the waveform, the beats, and the parts of the song."""
+
+    track_id: int
+    points_per_second: int
+    low: str
+    mid: str
+    high: str
+    grids: list[BeatGrid]
+    sections: list[SongSection]
+    vocals: list[tuple[float, float]]
+
+
 class WaveformResponse(BaseModel):
     """Waveform peak data for frontend visualization."""
 

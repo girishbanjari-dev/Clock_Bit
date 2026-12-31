@@ -10,11 +10,13 @@ from app.config import settings
 
 # Resolve the database path relative to backend/ directory
 _db_url = settings.DATABASE_URL
+_db_file: Path | None = None
 if _db_url.startswith("sqlite:///"):
     _relative = _db_url.replace("sqlite:///", "")
     _resolved = (Path(__file__).parent.parent.parent / _relative).resolve()
     _resolved.parent.mkdir(parents=True, exist_ok=True)
     _db_url = f"sqlite:///{_resolved}"
+    _db_file = _resolved
 
 engine = create_engine(
     _db_url,
@@ -30,6 +32,10 @@ def _set_sqlite_pragma(dbapi_connection, connection_record) -> None:  # type: ig
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL;")
     cursor.execute("PRAGMA foreign_keys=ON;")
+    # Wait for the other writer instead of failing at once
+    cursor.execute("PRAGMA busy_timeout=10000;")
+    # Safe with WAL, and spares a disk flush on every small write
+    cursor.execute("PRAGMA synchronous=NORMAL;")
     cursor.close()
 
 
@@ -56,10 +62,15 @@ def get_db():
 
 
 def init_db() -> None:
-    """Create all database tables if they do not exist."""
+    """Upgrade an existing database, or create a new one."""
     import app.database.models  # noqa: F401 — ensure models are registered
+    from app.database.migrations import mark_current, migrate
 
+    if _db_file:
+        migrate(_db_file)
     Base.metadata.create_all(bind=engine)
+    if _db_file:
+        mark_current(_db_file)
 
 
 def recover_interrupted_analyses() -> list[int]:

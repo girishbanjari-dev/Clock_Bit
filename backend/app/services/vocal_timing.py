@@ -1,11 +1,11 @@
-"""Works out when a song is being sung, from its synced lyrics.
+"""Works out when a song is being sung, from its synced lyrics or from its sound.
 
 Only lyrics already saved for the track are used: planning a mix never goes online.
 """
 
-from sqlalchemy.orm import Session
+from functools import lru_cache
 
-from app.database.models import Track, TrackLyric
+from app.database.models import Track
 from app.services.lyrics_service import parse_lrc, parse_lrclib_lyricsfile
 
 # Lyrics whose recording differs more than this belong to another version
@@ -38,14 +38,30 @@ def spans_from_lines(lines: list[dict]) -> list[Span]:
     return spans
 
 
-def get_sung_spans(track: Track, db: Session) -> list[Span] | None:
-    """Return when a track is sung, or None if that isn't known."""
-    lyrics = db.query(TrackLyric).filter(TrackLyric.track_id == track.id).first()
+@lru_cache(maxsize=2000)
+def _parse_spans(lyricsfile: str | None, synced_lyrics: str | None) -> tuple[Span, ...]:
+    """Parsing is slow, and ranking a library asks for the same lyrics over and over."""
+    return tuple(spans_from_lines(parse_lrclib_lyricsfile(lyricsfile) or parse_lrc(synced_lyrics)))
+
+
+def get_lyric_spans(track: Track) -> list[Span] | None:
+    """Return when a track is sung according to its lyrics, or None if they don't say."""
+    lyrics = track.lyrics
     if not lyrics or lyrics.fetch_status != "success":
         return None
     if lyrics.instrumental:
         return []
     if lyrics.duration and track.duration and abs(lyrics.duration - track.duration) > MAX_LENGTH_DIFFERENCE:
         return None
-    lines = parse_lrclib_lyricsfile(lyrics.lyricsfile) or parse_lrc(lyrics.synced_lyrics)
-    return spans_from_lines(lines) or None
+    return list(_parse_spans(lyrics.lyricsfile, lyrics.synced_lyrics)) or None
+
+
+def get_sung_spans(track: Track, profile: dict | None = None) -> list[Span] | None:
+    """Return when a track is sung, or None if nothing is known.
+
+    Lyrics are more exact, so the vocal detector only fills in for songs without them.
+    """
+    spans = get_lyric_spans(track)
+    if spans is None and profile:
+        spans = [(v["start"], v["end"]) for v in profile["vocal_activity"]["vocal_segments"]]
+    return spans

@@ -86,7 +86,7 @@ export interface PlaybackState {
   volume: number;
 }
 
-export type PlayerMode = 'normal' | 'smart-mix' | 'ai-dj';
+export type PlayerMode = 'normal' | 'assisted' | 'smart-mix' | 'ai-dj';
 
 export type MixingStyle = 'smooth' | 'balanced' | 'energetic';
 
@@ -127,6 +127,43 @@ export interface EQAutomationPoint {
   time_offset: number;
   deck_a: EQDeckSettings;
   deck_b: EQDeckSettings;
+}
+
+/** Background work left on the server; everything is 0 when there is none. */
+export interface BackgroundStatus {
+  /** Imported songs waiting for analysis. */
+  analyzing: number;
+  /** Songs being brought up to date after an update. */
+  preparing: { done: number; total: number };
+}
+
+/** Evenly spaced beats, four to the bar, valid between two times. */
+export interface BeatGrid {
+  start: number;
+  end: number;
+  bpm: number;
+  downbeat: number;
+}
+
+export interface SongSection {
+  start: number;
+  end: number;
+  label: string;
+  energy: number;
+}
+
+/** Everything a deck draws. */
+export interface DeckView {
+  trackId: number;
+  pointsPerSecond: number;
+  /** Peak levels from 0 to 255. */
+  low: Uint8Array;
+  mid: Uint8Array;
+  high: Uint8Array;
+  grids: BeatGrid[];
+  sections: SongSection[];
+  /** When someone is singing, as [start, end]. */
+  vocals: [number, number][];
 }
 
 export interface FilterAutomationPoint {

@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { BackgroundStatus } from './BackgroundStatus';
 
 export function TopBar() {
   const searchQuery = useLibraryStore((s) => s.searchQuery);
@@ -14,7 +15,7 @@ export function TopBar() {
   };
 
   return (
-    <header className="h-16 shrink-0 flex items-center px-4 sm:px-8">
+    <header className="h-16 shrink-0 flex items-center justify-between gap-4 px-4 sm:px-8">
       <div className="relative w-full max-w-md">
         <Search
           size={16}
@@ -39,6 +40,7 @@ export function TopBar() {
           </button>
         )}
       </div>
+      <BackgroundStatus />
     </header>
   );
 }

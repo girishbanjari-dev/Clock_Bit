@@ -24,7 +24,7 @@ export function TrackRecommendationsCard() {
     <section aria-label="Best matches" className="glass rounded-2xl p-5 sm:p-6">
       <h2 className="font-semibold">Best matches</h2>
       <p className="mt-0.5 mb-4 text-sm text-zinc-400 truncate">Songs that mix well with {currentTitle}</p>
-      <ul className="grid gap-x-4 gap-y-1 -mx-2 md:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-x-4 gap-y-1 -mx-2 md:grid-cols-2 xl:grid-cols-3">
         {recommendations.slice(0, SHOWN).map((rec) => (
           <li key={rec.track_id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-white/[0.05]">
             <TrackArt track={trackFromRecommendation(rec)} />

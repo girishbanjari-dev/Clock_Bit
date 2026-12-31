@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
+import { useVisibleRows } from '../../hooks/useVisibleRows';
 import { errorMessage } from '../../services/api';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -41,6 +42,7 @@ export function TrackList({ tracks }: { tracks: Track[] }) {
   const addNotification = useUIStore((s) => s.addNotification);
 
   const sorted = useMemo(() => sortTracks(tracks, sort), [tracks, sort]);
+  const { listRef, start, end, before, after } = useVisibleRows<HTMLTableSectionElement>(sorted.length);
 
   // First click sorts, second reverses, third returns to newest first
   const handleSort = (key: SortKey) =>
@@ -58,7 +60,7 @@ export function TrackList({ tracks }: { tracks: Track[] }) {
 
   return (
     <>
-      <table className="w-full table-fixed text-left">
+      <table aria-rowcount={sorted.length + 1} className="w-full table-fixed text-left">
         <thead>
           <tr className="text-xs text-zinc-500 border-b border-white/[0.06]">
             {COLUMNS.map(({ key, label, className }) => (
@@ -83,8 +85,9 @@ export function TrackList({ tracks }: { tracks: Track[] }) {
             </th>
           </tr>
         </thead>
-        <tbody>
-          {sorted.map((t) => (
+        <tbody ref={listRef}>
+          {before > 0 && <tr aria-hidden style={{ height: before }} />}
+          {sorted.slice(start, end).map((t) => (
             <TrackRow
               key={t.id}
               track={t}
@@ -93,6 +96,7 @@ export function TrackList({ tracks }: { tracks: Track[] }) {
               onDelete={setDeletingTrack}
             />
           ))}
+          {after > 0 && <tr aria-hidden style={{ height: after }} />}
         </tbody>
       </table>
 

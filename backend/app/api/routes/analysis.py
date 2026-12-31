@@ -2,7 +2,6 @@
 
 import json
 import logging
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 import librosa
@@ -14,15 +13,23 @@ from app.database.models import AnalysisStatus, Track, TrackAnalysis
 from app.api.schemas.analysis import (
     AnalysisQueuedResponse,
     AnalysisResponse,
+    BeatGrid,
+    DeckViewResponse,
     WaveformResponse,
 )
+from app.audio_analysis.deck_waveform import get_deck_waveform
 from app.audio_analysis.gate import heavy_audio_work
 from app.audio_analysis.waveform_generator import generate_waveform_peaks
 from app.services import analysis_queue
+from app.services.mix_profile_service import cached_mix_profile
+from app.services.vocal_timing import get_sung_spans
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/tracks", tags=["analysis"])
+
+# Seconds from either end in which a drifting song's local tempo is trusted
+GRID_REACH = 50.0
 
 
 @router.post("/{track_id}/analyze", response_model=AnalysisQueuedResponse, status_code=202)
@@ -99,6 +106,46 @@ def get_analysis(
     return AnalysisResponse.model_validate(analysis)
 
 
+def _beat_grids(profile: dict) -> list[BeatGrid]:
+    """The song's beats: one grid if the tempo holds, otherwise one for each end."""
+    head, tail, end = profile["head"], profile["tail"], profile["duration"]
+    if head["steady"] and tail["steady"] and head["bpm"] == tail["bpm"]:
+        return [BeatGrid(start=0.0, end=end, bpm=tail["bpm"], downbeat=tail["downbeat"])]
+    grids = []
+    if head["steady"]:
+        grids.append(BeatGrid(start=0.0, end=min(end, GRID_REACH), bpm=head["bpm"], downbeat=head["downbeat"]))
+    if tail["steady"]:
+        start = max(0.0, end - GRID_REACH)
+        grids.append(BeatGrid(start=start, end=end, bpm=tail["bpm"], downbeat=tail["downbeat"]))
+    return grids
+
+
+@router.get("/{track_id}/deck", response_model=DeckViewResponse)
+def get_deck_view(track_id: int, db: Session = Depends(get_db)) -> DeckViewResponse:
+    """Get the detailed waveform, beat grid and sections drawn on a DJ deck.
+
+    Beats, sections and vocals are empty until the track's mix profile is ready.
+    """
+    track = db.query(Track).filter(Track.id == track_id).first()
+    if not track:
+        raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
+    waveform = get_deck_waveform(track_id, track.audio_path)
+    if not waveform:
+        raise HTTPException(status_code=404, detail="Audio file not found on disk.")
+
+    profile = cached_mix_profile(track)
+    return DeckViewResponse(
+        track_id=track_id,
+        points_per_second=waveform["points_per_second"],
+        low=waveform["low"],
+        mid=waveform["mid"],
+        high=waveform["high"],
+        grids=_beat_grids(profile) if profile else [],
+        sections=profile["structure"]["sections"] if profile else [],
+        vocals=get_sung_spans(track, profile) or [],
+    )
+
+
 @router.get("/{track_id}/waveform", response_model=WaveformResponse)
 def get_waveform(
     track_id: int,
@@ -134,7 +181,7 @@ def get_waveform(
             pass
 
     # If waveform file does not exist yet, generate from audio file
-    audio_path = Path(track.file_path)
+    audio_path = track.audio_path
     if not audio_path.exists():
         raise HTTPException(status_code=404, detail="Audio file not found on disk.")
 

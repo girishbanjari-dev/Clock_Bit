@@ -1,7 +1,7 @@
 """Track CRUD endpoints."""
 
+import errno
 import logging
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import FileResponse
@@ -35,6 +35,11 @@ from app.services.track_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Beats, sections and vocals are long texts that no list shows
+ANALYSIS_SUMMARY = joinedload(Track.analysis).load_only(
+    TrackAnalysis.bpm, TrackAnalysis.musical_key, TrackAnalysis.energy, TrackAnalysis.analysis_status
+)
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
@@ -97,7 +102,12 @@ def import_track(
     if existing:
         raise _duplicate_error(existing)
 
-    saved_path = save_uploaded_file(file.file, file_hash, extension)
+    try:
+        saved_path = save_uploaded_file(file.file, file_hash, extension)
+    except OSError as exc:
+        logger.exception("Could not store %s", file.filename)
+        reason = "The disk is full." if exc.errno == errno.ENOSPC else "The file could not be saved."
+        raise HTTPException(status_code=507, detail=reason)
 
     # Extract metadata (ID3 tags and accurate duration)
     meta = extract_audio_metadata(saved_path, file.filename)
@@ -107,7 +117,7 @@ def import_track(
         title=meta["title"],
         artist=meta["artist"],
         album=meta["album"],
-        file_path=str(saved_path),
+        file_path=saved_path.name,
         duration=meta["duration"],
         format=extension,
         file_size=file.size or saved_path.stat().st_size,
@@ -155,7 +165,7 @@ def list_tracks(
     Returns:
         Paginated list of tracks and total count.
     """
-    query = db.query(Track).options(joinedload(Track.analysis))
+    query = db.query(Track).options(ANALYSIS_SUMMARY)
 
     if search:
         pattern = f"%{search}%"
@@ -214,7 +224,7 @@ def get_track_levels(track_id: int, db: Session = Depends(get_db)) -> TrackLevel
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
-    audio_path = Path(track.file_path)
+    audio_path = track.audio_path
     profile = load_mix_profile(track_id, audio_path)
     if profile:
         loudness = profile["loudness"]
@@ -250,7 +260,7 @@ def stream_track(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
-    audio_path = Path(track.file_path).resolve()
+    audio_path = track.audio_path.resolve()
     if not is_inside_music_storage(audio_path):
         raise HTTPException(status_code=403, detail="Access denied: audio path outside storage directory.")
 
@@ -283,7 +293,7 @@ def delete_track(
     if not track:
         raise HTTPException(status_code=404, detail=f"Track with ID {track_id} not found.")
 
-    title, file_path = track.title, track.file_path
+    title, audio_path = track.title, track.audio_path
 
     # Delete the database record (cascades to analysis, playlist entries, transitions)
     db.delete(track)
@@ -292,7 +302,7 @@ def delete_track(
     # Then the files. Windows refuses to delete a file that is still being streamed;
     # that leaves an orphaned file, not a broken library entry.
     try:
-        delete_track_file(file_path)
+        delete_track_file(audio_path)
         delete_track_caches(track_id)
     except OSError as exc:
         logger.warning("Could not remove files for deleted track %d: %s", track_id, exc)

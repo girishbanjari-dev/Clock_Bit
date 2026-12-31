@@ -167,10 +167,10 @@ def test_lyrics_of_another_version_are_ignored():
         track.lyrics = TrackLyric(synced_lyrics="[00:10.00] hello there", duration=209.0)
         db.add(track)
         db.commit()
-        assert get_sung_spans(track, db) is None
+        assert get_sung_spans(track) is None
         track.lyrics.duration = 201.0
         db.commit()
-        assert get_sung_spans(track, db)[0][0] == 10.0
+        assert get_sung_spans(track)[0][0] == 10.0
         track_id = track.id
     client.delete(f"/api/tracks/{track_id}")
 

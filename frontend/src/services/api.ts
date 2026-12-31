@@ -1,5 +1,6 @@
 import axios from 'axios';
 import type {
+  BackgroundStatus,
   Track,
   TrackAnalysis,
   Playlist,
@@ -9,6 +10,7 @@ import type {
   TrackImportResponse,
   PlaylistListResponse,
   WaveformResponse,
+  DeckView,
   TransitionPlan,
   TransitionPlanRequest,
   CompatibilityItem,
@@ -54,6 +56,11 @@ function normalizeTrack(raw: Track): Track {
 
 export async function getHealth(): Promise<HealthResponse> {
   const { data } = await api.get<HealthResponse>('/health');
+  return data;
+}
+
+export async function getBackgroundStatus(): Promise<BackgroundStatus> {
+  const { data } = await api.get<BackgroundStatus>('/status');
   return data;
 }
 
@@ -143,6 +150,24 @@ export async function getWaveform(trackId: number): Promise<WaveformResponse> {
   return data;
 }
 
+const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+export async function getDeckView(trackId: number): Promise<DeckView> {
+  const { data } = await api.get<
+    Pick<DeckView, 'grids' | 'sections' | 'vocals'> & Record<'low' | 'mid' | 'high', string> & { points_per_second: number }
+  >(`/tracks/${trackId}/deck`);
+  return {
+    trackId,
+    pointsPerSecond: data.points_per_second,
+    low: fromBase64(data.low),
+    mid: fromBase64(data.mid),
+    high: fromBase64(data.high),
+    grids: data.grids,
+    sections: data.sections,
+    vocals: data.vocals,
+  };
+}
+
 // ── Transitions ──────────────────────────────────────────────────────────────
 
 export async function planTransition(payload: TransitionPlanRequest): Promise<TransitionPlan> {
@@ -173,6 +198,12 @@ export async function getTransitionHistory(limit = 20): Promise<TransitionHistor
   const { data } = await api.get<TransitionHistoryItem[]>('/transitions/history', {
     params: { limit },
   });
+  return data;
+}
+
+/** Rate a transition that was played; null takes the rating back. */
+export async function rateTransition(id: number, rating: number | null): Promise<TransitionHistoryItem> {
+  const { data } = await api.patch<TransitionHistoryItem>(`/transitions/history/${id}`, { user_rating: rating });
   return data;
 }
 

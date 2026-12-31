@@ -14,13 +14,17 @@ from typing import Any
 import librosa
 import numpy as np
 
+from app.audio_analysis.deck_waveform import build_deck_waveform, save_deck_waveform
+from app.audio_analysis.energy_analyzer import analyze_energy
 from app.audio_analysis.loudness import measure_loudness
+from app.audio_analysis.phrase_classifier import classify_structure
+from app.audio_analysis.vocal_detector import detect_vocal_activity
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 # Bump when the analysis changes, so cached profiles are rebuilt
-PROFILE_VERSION = 2
+PROFILE_VERSION = 3
 
 SAMPLE_RATE = 22050
 HOP = 128
@@ -220,8 +224,25 @@ def build_mix_profile(y: np.ndarray, sr: int) -> dict[str, Any]:
 
 
 def profile_song(file_path: Path, y: np.ndarray, sr: int) -> dict[str, Any]:
-    """Build the full profile of a file whose audio is already decoded."""
-    return {**build_mix_profile(y, sr), "loudness": measure_loudness(file_path)}
+    """Build the full profile of a file whose audio is already decoded.
+
+    Args:
+        file_path: The audio file, whose loudness is measured at full quality.
+        y: Its samples, mono or as (channels, samples).
+        sr: Sample rate of ``y``.
+    """
+    mono = y.mean(axis=0) if y.ndim == 2 else y
+    profile = build_mix_profile(mono, sr)
+    vocals = detect_vocal_activity(y[:2] if y.ndim == 2 else y, sr)
+    # The end of a song counts most for mixing, so its bar lines are used
+    grid = profile["tail"]
+    return {
+        **profile,
+        "loudness": measure_loudness(file_path),
+        "energy": analyze_energy(y=mono, sr=sr),
+        "vocal_activity": vocals,
+        "structure": classify_structure(mono, sr, grid["bpm"], grid["downbeat"], vocals["vocal_segments"]),
+    }
 
 
 def _profile_file(track_id: int) -> Path:
@@ -254,8 +275,11 @@ def ensure_mix_profile(track_id: int, file_path: Path) -> dict[str, Any] | None:
     if profile or not file_path.is_file():
         return profile
     try:
-        y, sr = librosa.load(str(file_path), sr=SAMPLE_RATE, mono=True)
+        y, sr = librosa.load(str(file_path), sr=SAMPLE_RATE, mono=False)
         profile = profile_song(file_path, y, int(sr))
+        # The audio is in memory now, which is the slow part of drawing it
+        mono = y.mean(axis=0) if y.ndim == 2 else y
+        save_deck_waveform(track_id, file_path, build_deck_waveform(mono, int(sr)))
     except Exception:
         logger.exception("Could not build a mix profile for track %d", track_id)
         return None

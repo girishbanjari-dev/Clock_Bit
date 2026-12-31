@@ -4,7 +4,7 @@ Integrates with LRCLIB (open-source lyrics API at https://lrclib.net) and local 
 to fetch, parse, and synchronize timed lyrics for audio playback with word-level karaoke support.
 """
 
-import os
+import logging
 import re
 from typing import Any, TYPE_CHECKING
 import requests
@@ -17,6 +17,8 @@ except ImportError:
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
     from app.database.models import Track, TrackLyric
+
+logger = logging.getLogger(__name__)
 
 LRCLIB_BASE_URL = "https://lrclib.net/api"
 USER_AGENT = "AutoMixAI/1.0"
@@ -110,7 +112,7 @@ def parse_lrclib_lyricsfile(lyricsfile_str: str | None) -> list[dict[str, Any]]:
         parsed_lines.sort(key=lambda item: item["time"])
         return parsed_lines
     except Exception as exc:
-        print(f"[LyricsService] parse_lrclib_lyricsfile failed: {exc}")
+        logger.warning("parse_lrclib_lyricsfile failed: %s", exc)
         return []
 
 
@@ -226,7 +228,7 @@ def fetch_lyrics_from_lrclib(
                     "source": "lrclib",
                 }
     except Exception as exc:
-        print(f"[LyricsService] /api/get request failed: {exc}")
+        logger.warning("/api/get request failed: %s", exc)
 
     # Step 2: Fallback to /api/search with cleaned title and artist
     query_parts = [clean_title]
@@ -259,7 +261,7 @@ def fetch_lyrics_from_lrclib(
                 }
             return None
     except Exception as exc:
-        print(f"[LyricsService] /api/search request failed: {exc}")
+        logger.warning("/api/search request failed: %s", exc)
         raise LyricsProviderUnavailable(str(exc)) from exc
 
     raise LyricsProviderUnavailable(f"LRCLIB search returned HTTP {search_resp.status_code}")
@@ -280,7 +282,7 @@ def search_lrclib_query(query: str) -> list[dict[str, Any]]:
             if isinstance(results, list):
                 return results[:12]
     except Exception as exc:
-        print(f"[LyricsService] search_lrclib_query failed: {exc}")
+        logger.warning("search_lrclib_query failed: %s", exc)
     return []
 
 
@@ -374,15 +376,14 @@ def get_or_fetch_lyrics(track_id: int, db: Any, force_refresh: bool = False) -> 
                 return new_rec
         except Exception as err:
             db.rollback()
-            print(f"[LyricsService] Database save error for track {track.id}: {err}")
+            logger.warning("Database save error for track %d: %s", track.id, err)
             return None
 
     # 2. Check local filesystem for .lrc file next to audio
     local_synced = None
     if track.file_path:
-        base, _ = os.path.splitext(track.file_path)
-        lrc_path = base + ".lrc"
-        if os.path.isfile(lrc_path):
+        lrc_path = track.audio_path.with_suffix(".lrc")
+        if lrc_path.is_file():
             try:
                 with open(lrc_path, "r", encoding="utf-8", errors="ignore") as f:
                     local_synced = f.read()

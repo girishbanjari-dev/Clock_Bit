@@ -28,6 +28,19 @@ export function parseApiDate(iso: string): Date {
 /** Camelot code from a display key such as "8B (C Maj)". */
 export const camelot = (key?: string | null): string | null => key?.trim().split(/[\s/(]/)[0] || null;
 
+const TRANSITION_LABELS: Record<string, string> = {
+  bass_swap: 'Bass swap',
+  filter: 'Filter blend',
+  breakdown: 'Breakdown mix',
+  echo: 'Echo out',
+  soft_fade: 'Soft fade',
+  beat_match: 'Beat-matched mix',
+};
+
+/** The name of a kind of transition, including kinds only found in older history. */
+export const transitionLabel = (type?: string | null): string =>
+  TRANSITION_LABELS[type ?? ''] ?? (type ?? 'mix').replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
+
 /** Badge colours for a 0-100 compatibility score. */
 export function scoreTone(score: number): string {
   if (score >= 85) return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';

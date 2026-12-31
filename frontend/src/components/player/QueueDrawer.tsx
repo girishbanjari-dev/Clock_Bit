@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { ListEnd, ListMusic, Play, RotateCw, Shuffle, Sparkles, X } from 'lucide-react';
+import { useVisibleRows } from '../../hooks/useVisibleRows';
 import { selectDecks, trackFromRecommendation, usePlayerStore } from '../../stores/usePlayerStore';
 import { useUIStore } from '../../stores/useUIStore';
 import type { CompatibilityItem } from '../../types';
@@ -32,6 +33,7 @@ function UpNext({ onShowMatches }: { onShowMatches: () => void }) {
     usePlayerStore.getState();
 
   const upcoming = queue.slice(queueIndex + 1);
+  const { listRef, start, end, before, after } = useVisibleRows<HTMLOListElement>(upcoming.length);
 
   if (upcoming.length === 0) {
     return (
@@ -71,45 +73,51 @@ function UpNext({ onShowMatches }: { onShowMatches: () => void }) {
           </Button>
         )}
       </div>
-      <ol className="flex-1 overflow-y-auto px-3 pb-4">
-        {upcoming.map((track, i) => {
-          const index = queueIndex + 1 + i;
-          return (
-            <li
-              key={`${track.id}-${index}`}
-              className="group flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-white/[0.05]"
-            >
-              <button
-                type="button"
-                aria-label={`Play ${track.title}`}
-                onClick={() => void playQueueTrack(index)}
-                className="relative rounded-lg"
+      <div className="flex-1 overflow-y-auto px-3 pb-4">
+        <ol ref={listRef}>
+          {before > 0 && <li aria-hidden style={{ height: before }} />}
+          {upcoming.slice(start, end).map((track, offset) => {
+            const i = start + offset;
+            const index = queueIndex + 1 + i;
+            return (
+              <li
+                key={`${track.id}-${index}`}
+                data-row
+                className="group flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-white/[0.05]"
               >
-                <TrackArt track={track} />
-                <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/50 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-                  <Play size={16} fill="currentColor" />
-                </span>
-              </button>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{track.title}</p>
-                <p className="text-xs text-zinc-500 truncate">
-                  {i === 0 && track.id === stagedId && <span className="text-cyan-300">Ready to mix · </span>}
-                  {track.artist || 'Unknown Artist'}
-                </p>
-              </div>
-              {track.smartShuffleScore != null && <MatchBadge score={track.smartShuffleScore} />}
-              <span className="text-xs text-zinc-500 tabular-nums">{formatDuration(track.duration)}</span>
-              <IconButton
-                label={`Remove ${track.title} from queue`}
-                onClick={() => removeFromQueue(index)}
-                className="w-7 h-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-              >
-                <X size={15} />
-              </IconButton>
-            </li>
-          );
-        })}
-      </ol>
+                <button
+                  type="button"
+                  aria-label={`Play ${track.title}`}
+                  onClick={() => void playQueueTrack(index)}
+                  className="relative rounded-lg"
+                >
+                  <TrackArt track={track} />
+                  <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/50 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+                    <Play size={16} fill="currentColor" />
+                  </span>
+                </button>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{track.title}</p>
+                  <p className="text-xs text-zinc-500 truncate">
+                    {i === 0 && track.id === stagedId && <span className="text-cyan-300">Ready to mix · </span>}
+                    {track.artist || 'Unknown Artist'}
+                  </p>
+                </div>
+                {track.smartShuffleScore != null && <MatchBadge score={track.smartShuffleScore} />}
+                <span className="text-xs text-zinc-500 tabular-nums">{formatDuration(track.duration)}</span>
+                <IconButton
+                  label={`Remove ${track.title} from queue`}
+                  onClick={() => removeFromQueue(index)}
+                  className="w-7 h-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                >
+                  <X size={15} />
+                </IconButton>
+              </li>
+            );
+          })}
+          {after > 0 && <li aria-hidden style={{ height: after }} />}
+        </ol>
+      </div>
     </>
   );
 }

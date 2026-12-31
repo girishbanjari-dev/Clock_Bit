@@ -7,6 +7,7 @@ import type { PlayerMode } from '../types';
 
 const MODES: { id: PlayerMode; title: string; desc: string }[] = [
   { id: 'normal', title: 'Normal', desc: 'Songs play one after another, with no blending.' },
+  { id: 'assisted', title: 'Assisted', desc: 'Suggests the next song and how to mix it, and waits for your approval.' },
   { id: 'smart-mix', title: 'AutoMix', desc: 'Matches tempo and beat, so each song flows into the next like a DJ set.' },
   { id: 'ai-dj', title: 'AI DJ', desc: 'Like AutoMix, and picks more songs when the queue runs out.' },
 ];

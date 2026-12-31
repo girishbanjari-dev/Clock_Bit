@@ -1,6 +1,7 @@
 import type React from 'react';
 import { usePlaybackShortcuts } from '../../hooks/usePlaybackShortcuts';
 import { Toaster } from '../common/Toaster';
+import { AssistBar } from '../player/AssistBar';
 import { ExpandedLyrics } from '../player/ExpandedLyrics';
 import { PlayerBar } from '../player/PlayerBar';
 import { QueueDrawer } from '../player/QueueDrawer';
@@ -21,6 +22,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
+      <AssistBar />
       <PlayerBar />
       <MobileNav />
 

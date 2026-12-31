@@ -6,6 +6,7 @@
 
 import { useMemo, useState } from 'react';
 import { Pause, Play, RotateCcw, Zap } from 'lucide-react';
+import { useVisibleRows } from '../../hooks/useVisibleRows';
 import { selectDecks, usePlayerStore } from '../../stores/usePlayerStore';
 import { searchTracks, useLibraryStore } from '../../stores/useLibraryStore';
 import { formatTime } from '../../utils/format';
@@ -15,6 +16,7 @@ import { Slider } from '../common/Slider';
 import { TEXT_INPUT } from '../common/styles';
 import { TrackArt } from '../common/TrackArt';
 import { TrackBadges } from '../common/TrackBadges';
+import { DECK_ACCENTS } from './accents';
 
 const BASS_KILL_DB = -40;
 const BANDS = [
@@ -28,6 +30,7 @@ function TrackPicker({ deckId, onClose }: { deckId: 'A' | 'B'; onClose: () => vo
   const loadTrackToDeck = usePlayerStore((s) => s.loadTrackToDeck);
   const [query, setQuery] = useState('');
   const results = useMemo(() => searchTracks(tracks, query), [tracks, query]);
+  const { listRef, start, end, before, after } = useVisibleRows<HTMLUListElement>(results.length);
 
   return (
     <Modal open onClose={onClose} title={`Load Deck ${deckId}`}>
@@ -39,28 +42,32 @@ function TrackPicker({ deckId, onClose }: { deckId: 'A' | 'B'; onClose: () => vo
         onChange={(e) => setQuery(e.target.value)}
         className={TEXT_INPUT}
       />
-      <ul className="mt-3 -mx-2 h-80 overflow-y-auto">
-        {results.map((t) => (
-          <li key={t.id}>
-            <button
-              type="button"
-              onClick={() => {
-                void loadTrackToDeck(deckId, t);
-                onClose();
-              }}
-              className="w-full flex items-center gap-3 px-2 py-2 rounded-lg text-left hover:bg-white/[0.07]"
-            >
-              <TrackArt track={t} className="w-9 h-9" />
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm truncate">{t.title}</span>
-                <span className="block text-xs text-zinc-500 truncate">{t.artist}</span>
-              </span>
-              <TrackBadges bpm={t.bpm} musicalKey={t.musicalKey} />
-            </button>
-          </li>
-        ))}
-        {results.length === 0 && <li className="py-10 text-center text-sm text-zinc-500">No songs found</li>}
-      </ul>
+      <div className="mt-3 -mx-2 h-80 overflow-y-auto">
+        <ul ref={listRef}>
+          {before > 0 && <li aria-hidden style={{ height: before }} />}
+          {results.slice(start, end).map((t) => (
+            <li key={t.id} data-row>
+              <button
+                type="button"
+                onClick={() => {
+                  void loadTrackToDeck(deckId, t);
+                  onClose();
+                }}
+                className="w-full flex items-center gap-3 px-2 py-2 rounded-lg text-left hover:bg-white/[0.07]"
+              >
+                <TrackArt track={t} className="w-9 h-9" />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm truncate">{t.title}</span>
+                  <span className="block text-xs text-zinc-500 truncate">{t.artist}</span>
+                </span>
+                <TrackBadges bpm={t.bpm} musicalKey={t.musicalKey} />
+              </button>
+            </li>
+          ))}
+          {results.length === 0 && <li className="py-10 text-center text-sm text-zinc-500">No songs found</li>}
+          {after > 0 && <li aria-hidden style={{ height: after }} />}
+        </ul>
+      </div>
     </Modal>
   );
 }
@@ -70,12 +77,12 @@ export function DeckCard({ deckId }: { deckId: 'A' | 'B' }) {
   const otherTrack = usePlayerStore((s) => (deckId === 'A' ? s.deckB : s.deckA).track);
   const otherRate = usePlayerStore((s) => (deckId === 'A' ? s.deckB : s.deckA).playbackRate);
   const isLive = usePlayerStore((s) => selectDecks(s).outgoing.id === deckId);
-  const { deckTogglePlay, deckCue, setDeckEQ, resetDeckEQ, setDeckPlaybackRate, syncDeckBpm } =
+  const { deckTogglePlay, deckCue, setDeckEQ, resetDeckEQ, setDeckPlaybackRate, setDeckVolume, syncDeckBpm } =
     usePlayerStore.getState();
   const [picking, setPicking] = useState(false);
 
-  const { track, playbackRate, eq } = deck;
-  const accent = deckId === 'A' ? '#818cf8' : '#22d3ee';
+  const { track, playbackRate, eq, volume } = deck;
+  const accent = DECK_ACCENTS[deckId];
   const tempoPercent = (playbackRate - 1) * 100;
   const otherBpm = otherTrack?.bpm ? otherTrack.bpm * otherRate : null;
   const bassKilled = eq.low <= BASS_KILL_DB;
@@ -102,9 +109,9 @@ export function DeckCard({ deckId }: { deckId: 'A' | 'B' }) {
       </header>
 
       {/* Platter: the ring shows how far through the song it is */}
-      <div className="my-6 flex justify-center">
+      <div className="my-5 flex justify-center">
         <div
-          className="w-40 h-40 rounded-full p-1.5"
+          className="w-32 h-32 rounded-full p-1.5"
           style={{ background: `conic-gradient(${accent} ${progress * 360}deg, rgba(255,255,255,0.1) 0)` }}
         >
           <div
@@ -182,6 +189,23 @@ export function DeckCard({ deckId }: { deckId: 'A' | 'B' }) {
           step={0.005}
           value={playbackRate}
           onChange={(rate) => setDeckPlaybackRate(deckId, rate)}
+          color={accent}
+          className="w-full"
+        />
+      </div>
+
+      <div className="mt-4">
+        <div className="flex items-center justify-between h-5 text-xs">
+          <span className="text-zinc-400">Volume</span>
+          <span className="tabular-nums">{Math.round(volume * 100)}%</span>
+        </div>
+        <Slider
+          label={`Deck ${deckId} volume`}
+          min={0}
+          max={1}
+          step={0.01}
+          value={volume}
+          onChange={(value) => setDeckVolume(deckId, value)}
           color={accent}
           className="w-full"
         />

@@ -9,6 +9,12 @@ import numpy as np
 import librosa
 
 
+# Released music only fills this part of the raw scale, from quiet ballads to dance
+# tracks, so it is stretched to make songs comparable
+RAW_CALMEST = 49.0
+RAW_LIVELIEST = 90.5
+
+
 def analyze_energy(
     y: np.ndarray,
     sr: int,
@@ -57,7 +63,8 @@ def analyze_energy(
     # Onset rhythmic drive (scaled 0-25)
     onset_score = min(25.0, (mean_onset / 2.5) * 25.0)
 
-    composite_energy = max(0.0, min(100.0, rms_score + centroid_score + onset_score))
+    raw_energy = rms_score + centroid_score + onset_score
+    composite_energy = max(0.0, min(100.0, 100.0 * (raw_energy - RAW_CALMEST) / (RAW_LIVELIEST - RAW_CALMEST)))
 
     return {
         "energy": round(composite_energy, 1),

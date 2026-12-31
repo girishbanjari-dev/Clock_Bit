@@ -1,18 +1,23 @@
 """AutoMix AI — FastAPI application entry point."""
 
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncGenerator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database.connection import init_db, recover_interrupted_analyses
+from app.database.connection import engine, init_db, recover_interrupted_analyses
+from app.logging_config import configure_logging
 from app.services import analysis_queue
 from app.services.mix_profile_service import start_library_preparation
+
+
+# Room for everything a form upload contains besides the file
+UPLOAD_OVERHEAD_BYTES = 1024 * 1024
 
 
 @asynccontextmanager
@@ -41,7 +46,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
 
     stop_preparation.set()
+    # Closing the last connection merges recent changes into the database file
+    engine.dispose()
 
+
+configure_logging(settings.DEBUG)
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -60,6 +69,32 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+
+# ---------------------------------------------------------------------------
+# Errors
+# ---------------------------------------------------------------------------
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    """Answer in the same form as every other error, without exposing details.
+
+    The server logs the full error itself.
+    """
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server."})
+
+
+@app.middleware("http")
+async def reject_oversized_uploads(request: Request, call_next):
+    """Turn uploads down before receiving them, if they say they are too big."""
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > settings.max_file_size_bytes + UPLOAD_OVERHEAD_BYTES:
+        return JSONResponse(
+            status_code=413,
+            content={"detail": f"Files can be at most {settings.MAX_FILE_SIZE_MB} MB."},
+        )
+    return await call_next(request)
+
 
 # ---------------------------------------------------------------------------
 # Routers

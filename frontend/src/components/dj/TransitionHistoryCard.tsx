@@ -3,7 +3,8 @@
 import { useEffect } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
-import { parseApiDate, scoreTone } from '../../utils/format';
+import { RateMix } from './RateMix';
+import { parseApiDate, scoreTone, transitionLabel } from '../../utils/format';
 
 const timeFormat = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -34,7 +35,7 @@ export function TransitionHistoryCard() {
                 <ArrowRight size={14} className="shrink-0 text-zinc-600" />
                 <span className="truncate">{item.to_track_title}</span>
               </span>
-              <span className="text-xs text-zinc-500 capitalize">{item.transition_type?.replaceAll('_', ' ')}</span>
+              <span className="text-xs text-zinc-500">{transitionLabel(item.transition_type)}</span>
               {item.transition_duration != null && (
                 <span className="text-xs text-zinc-500 tabular-nums">{item.transition_duration.toFixed(1)}s</span>
               )}
@@ -48,6 +49,7 @@ export function TransitionHistoryCard() {
               <time className="w-28 text-right text-xs text-zinc-500 tabular-nums">
                 {timeFormat.format(parseApiDate(item.created_at))}
               </time>
+              <RateMix mix={item} />
             </li>
           ))}
         </ul>

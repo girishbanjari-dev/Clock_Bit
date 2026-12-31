@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { DeckCard } from '../components/dj/DeckCard';
 import { MixerSection } from '../components/dj/MixerSection';
+import { MixView } from '../components/dj/MixView';
 import { TrackRecommendationsCard } from '../components/dj/TrackRecommendationsCard';
 import { TransitionHistoryCard } from '../components/dj/TransitionHistoryCard';
 import { TransitionPlanCard } from '../components/dj/TransitionPlanCard';
@@ -29,6 +30,8 @@ export function AutoMixPage() {
         <h1 className="text-2xl font-semibold tracking-tight">DJ Studio</h1>
         <p className="mt-1 text-sm text-zinc-500">Mix by hand, or let AutoMix take the crossfader.</p>
       </div>
+
+      <MixView />
 
       {/* The mixer sits between the decks when there is room, and above them when not */}
       <div className="grid gap-5 items-start md:grid-cols-2 xl:grid-cols-3">

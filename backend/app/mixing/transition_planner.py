@@ -6,7 +6,6 @@ phrase boundary alignment, and EQ automation curve generation.
 
 import json
 import logging
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -21,13 +20,14 @@ from app.mixing.automix import (
     describe_vocals,
     plan_blend,
 )
+from app.mixing.blend_score import score_blend
 from app.mixing.bpm_matcher import calculate_bpm_compatibility
 from app.mixing.harmonic_matcher import calculate_harmonic_compatibility
 from app.mixing.phrase_aligner import align_phrases
 from app.mixing.energy_matcher import calculate_energy_compatibility
 from app.mixing.vocal_matcher import calculate_vocal_compatibility
 from app.mixing.transition_scorer import calculate_transition_score
-from app.services.mix_profile_service import get_mix_profile
+from app.services.mix_profile_service import cached_mix_profile, get_mix_profile
 from app.services.vocal_timing import get_sung_spans
 
 logger = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ def _ensure_track_analyzed(track: Track, db: Session) -> dict[str, Any]:
         }
 
     # Analyze now if file exists
-    file_path = Path(track.file_path)
+    file_path = track.audio_path
     if not file_path.is_file():
         # Fallback estimates if audio file missing from disk
         return {
@@ -132,7 +132,8 @@ def plan_transition(
         bass_management: Whether to generate bass-swap EQ automation curves.
         vocal_protection: Whether to apply vocal anti-clash ducking.
         precise: Whether to line up the beats from the audio itself. Turned off
-            when only scoring many pairs, as it may have to read both files.
+            when only scoring many pairs, as it may have to read both files;
+            songs that are already profiled are still judged by their blend.
         beat_matching: Whether to line up beats and glide between the tempos.
 
     Returns:
@@ -152,8 +153,8 @@ def plan_transition(
     analysis_from = _ensure_track_analyzed(track_from, db)
     analysis_to = _ensure_track_analyzed(track_to, db)
 
-    profile_from = get_mix_profile(track_from, db) if precise else None
-    profile_to = get_mix_profile(track_to, db) if precise else None
+    profile_from = get_mix_profile(track_from, db) if precise else cached_mix_profile(track_from)
+    profile_to = get_mix_profile(track_to, db) if precise else cached_mix_profile(track_to)
     for analysis, profile in ((analysis_from, profile_from), (analysis_to, profile_to)):
         if profile and profile["bpm"]:
             analysis["bpm"] = profile["bpm"]
@@ -207,16 +208,7 @@ def plan_transition(
         vocal_protection=vocal_protection,
     )
 
-    # 6. Overall Composite Transition Score
-    score_res = calculate_transition_score(
-        bpm_score=bpm_res["score"],
-        harmonic_score=harmonic_res["score"],
-        phrase_score=phrase_res["phrase_score"],
-        energy_score=energy_res["score"],
-        vocal_score=vocal_res["score"],
-    )
-
-    # 7. Blend: bar-accurate when both files could be read, estimated otherwise
+    # 6. Blend: bar-accurate when both files could be read, estimated otherwise
     if profile_from and profile_to:
         blend = plan_blend(
             profile_from,
@@ -225,8 +217,9 @@ def plan_transition(
             style,
             target_duration,
             beat_matching,
-            outgoing_vocals=get_sung_spans(track_from, db) if vocal_protection else None,
-            incoming_vocals=get_sung_spans(track_to, db) if vocal_protection else None,
+            outgoing_vocals=get_sung_spans(track_from, profile_from),
+            incoming_vocals=get_sung_spans(track_to, profile_to),
+            avoid_vocals=vocal_protection,
         )
     else:
         duration = phrase_res["transition_duration"]
@@ -243,6 +236,20 @@ def plan_transition(
             "swap_time": duration / 2.0,
             "swap_length": duration / 4.0,
         }
+
+    # Judge the blend itself where there is one, rather than guessing from averages
+    phrase_score, vocal_score = phrase_res["phrase_score"], vocal_res["score"]
+    if profile_from and profile_to:
+        phrase_score, vocal_score = score_blend(blend)
+
+    # 7. Overall Composite Transition Score
+    score_res = calculate_transition_score(
+        bpm_score=bpm_res["score"],
+        harmonic_score=harmonic_res["score"],
+        phrase_score=phrase_score,
+        energy_score=energy_res["score"],
+        vocal_score=vocal_score,
+    )
 
     # 8. EQ automation; when both songs may be sung at once, one singer is held back
     shared_vocals = blend.get("shared_vocals")
@@ -264,7 +271,7 @@ def plan_transition(
         describe_blend(blend) if "tempo_gap" in blend else phrase_res["explanation"],
         f"Strategy: {eq_strategy}.",
     ]
-    vocal_note = describe_vocals(blend)
+    vocal_note = describe_vocals(blend) if vocal_protection else None
     if vocal_note:
         recommendations.append(vocal_note)
 

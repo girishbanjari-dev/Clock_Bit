@@ -20,6 +20,7 @@ import { loadPreferences, loadShuffleSettings, savePreferences, saveShuffleSetti
 import type { Preferences } from './prefs';
 import {
   planTransition,
+  rateTransition,
   getTrackRecommendations,
   recordTransitionHistory,
   getTransitionHistory,
@@ -38,6 +39,8 @@ export interface DeckState {
   duration: number;
   playbackRate: number;
   eq: { low: number; mid: number; high: number };
+  /** The deck's own volume fader, from 0 to 1. */
+  volume: number;
 }
 
 interface PlayerState extends Preferences {
@@ -83,6 +86,8 @@ interface PlayerState extends Preferences {
   setDeckEQ: (deckId: DeckId, band: 'low' | 'mid' | 'high', value: number) => void;
   resetDeckEQ: (deckId: DeckId) => void;
   setDeckPlaybackRate: (deckId: DeckId, rate: number) => void;
+  setDeckVolume: (deckId: DeckId, volume: number) => void;
+  seekDeck: (deckId: DeckId, time: number) => void;
   syncDeckBpm: (deckId: DeckId, targetBpm: number) => void;
   loadTrackToDeck: (deckId: DeckId, track: Track) => Promise<void>;
   deckCue: (deckId: DeckId) => void;
@@ -98,6 +103,20 @@ interface PlayerState extends Preferences {
   fetchTransitionPlan: () => Promise<void>;
   fetchRecommendations: () => Promise<void>;
   fetchTransitionHistory: () => Promise<void>;
+  /** Rate a mix that was played: 5 for good, 1 for bad, null to take it back. */
+  rateMix: (historyId: number, rating: number | null) => Promise<void>;
+
+  // Preview
+  isPreviewing: boolean;
+  /** Listen to the planned mix without losing your place, or stop listening. */
+  togglePreview: () => Promise<void>;
+
+  // Assisted mode
+  /** The pair of songs the listener has agreed to mix, as mixKey() gives it. */
+  approvedMix: string | null;
+  setMixApproved: (approved: boolean) => void;
+  /** Line a suggested song up next and agree to mix into it. */
+  chooseNext: (track: Track) => Promise<void>;
   setBassManagement: (v: boolean) => void;
   setVocalProtection: (v: boolean) => void;
   setBeatMatching: (v: boolean) => void;
@@ -138,7 +157,7 @@ const otherDeck = (id: DeckId): DeckId => (id === 'A' ? 'B' : 'A');
 const isSmart = (mode: ShuffleMode) => mode === 'smart' || mode === 'ai-dj';
 
 function emptyDeck(id: DeckId): DeckState {
-  return { id, track: null, isPlaying: false, currentTime: 0, duration: 0, playbackRate: 1.0, eq: FLAT_EQ };
+  return { id, track: null, isPlaying: false, currentTime: 0, duration: 0, playbackRate: 1.0, eq: FLAT_EQ, volume: 1 };
 }
 
 /** The outgoing (active) and incoming decks. */
@@ -146,6 +165,12 @@ export function selectDecks(s: Pick<PlayerState, 'activeDeckId' | 'deckA' | 'dec
   return s.activeDeckId === 'A'
     ? { outgoing: s.deckA, incoming: s.deckB }
     : { outgoing: s.deckB, incoming: s.deckA };
+}
+
+/** Identifies the mix between the two loaded songs, or null if there is none. */
+export function mixKey(s: Pick<PlayerState, 'activeDeckId' | 'deckA' | 'deckB'>): string | null {
+  const { outgoing, incoming } = selectDecks(s);
+  return outgoing.track && incoming.track ? `${outgoing.track.id}>${incoming.track.id}` : null;
 }
 
 const notifyError = (message: string) =>
@@ -166,10 +191,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   const patchDeck = (id: DeckId, patch: Partial<DeckState>) =>
     set((s) => (id === 'A' ? { deckA: { ...s.deckA, ...patch } } : { deckB: { ...s.deckB, ...patch } }));
 
-  /** Bring a deck's song to the common loudness. */
-  const levelDeck = async (id: DeckId, track: Track) => {
+  /** Gain in dB that brings a song to the common loudness. */
+  const getTrim = async (track: Track): Promise<number> => {
+    if (!get().evenLoudness) return 0;
     let trim = trims.get(track.id);
-    if (trim === undefined && get().evenLoudness) {
+    if (trim === undefined) {
       try {
         trim = await getTrackTrim(track.id);
         trims.set(track.id, trim);
@@ -177,14 +203,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         console.warn('Loudness is unavailable, so the song plays as it is:', err);
       }
     }
+    return trim ?? 0;
+  };
+
+  const levelDeck = async (id: DeckId, track: Track) => {
+    const trim = await getTrim(track);
     const deck = audioEngine.getDeck(id);
     // The deck may have been given another song in the meantime
     if (deck.currentTrack?.id !== track.id) return;
-    deck.setTrim(get().evenLoudness ? (trim ?? 0) : 0);
+    deck.setTrim(trim);
   };
 
   const loadDeck = async (id: DeckId, track: Track) => {
-    patchDeck(id, { track, currentTime: 0, duration: track.duration ?? 0, playbackRate: 1.0 });
+    patchDeck(id, { track, currentTime: 0, duration: track.duration ?? 0, playbackRate: 1.0, volume: 1 });
+    // A fader left down would swallow the next mix
+    audioEngine.getDeck(id).setVolume(1);
     await audioEngine.getDeck(id).loadTrack(track);
     void levelDeck(id, track);
   };
@@ -390,6 +423,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     if (replan) void get().fetchTransitionPlan();
   };
 
+  /** Stop a preview, if there is one, without resuming what played before it. */
+  const endPreview = () => {
+    if (!get().isPreviewing) return;
+    set({ isPreviewing: false });
+    audioEngine.preview.stop();
+  };
+
   // ── Audio engine events ────────────────────────────────────────────────────
 
   audioEngine.setOnTimeUpdate((time, duration, deckId) => {
@@ -404,6 +444,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     const { incoming, outgoing } = selectDecks(state);
     if (state.mode === 'normal' || state.isCrossfading || !outgoing.isPlaying) return;
     if (!incoming.track || duration <= 10) return;
+    // Assisted mode only mixes what the listener has agreed to
+    if (state.mode === 'assisted' && state.approvedMix !== mixKey(state)) return;
 
     const plan = state.transitionPlan;
     const trigger = plan
@@ -413,6 +455,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   });
 
   audioEngine.setOnPlayStateChange((isPlaying, deckId) => {
+    if (isPlaying) endPreview();
     patchDeck(deckId, { isPlaying });
     if (deckId === get().activeDeckId) set({ isPlaying });
   });
@@ -475,6 +518,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isPlanning: false,
     recommendations: [],
     transitionHistory: [],
+    isPreviewing: false,
+    approvedMix: null,
 
     shuffleMode: 'off',
     shuffleSettings: loadShuffleSettings(),
@@ -698,6 +743,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       patchDeck(deckId, { playbackRate: deck.playbackRate });
     },
 
+    setDeckVolume: (deckId, volume) => {
+      audioEngine.getDeck(deckId).setVolume(volume);
+      patchDeck(deckId, { volume });
+    },
+
+    seekDeck: (deckId, time) => {
+      if (deckId === get().activeDeckId) {
+        get().seek(time);
+      } else if (!get().isCrossfading) {
+        audioEngine.getDeck(deckId).seek(time);
+        patchDeck(deckId, { currentTime: time });
+      }
+    },
+
     syncDeckBpm: (deckId, targetBpm) => {
       const deck = audioEngine.getDeck(deckId);
       deck.syncBpmTo(targetBpm);
@@ -829,6 +888,55 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       } catch (err) {
         console.error('Failed to fetch transition history:', err);
       }
+    },
+
+    rateMix: async (historyId, rating) => {
+      const update = (user_rating: number | null) =>
+        set((s) => ({
+          transitionHistory: s.transitionHistory.map((h) => (h.id === historyId ? { ...h, user_rating } : h)),
+        }));
+      const before = get().transitionHistory.find((h) => h.id === historyId)?.user_rating ?? null;
+      update(rating);
+      try {
+        await rateTransition(historyId, rating);
+      } catch (err) {
+        console.error('Failed to save the rating:', err);
+        update(before);
+        notifyError('Your rating could not be saved.');
+      }
+    },
+
+    togglePreview: async () => {
+      if (get().isPreviewing) {
+        endPreview();
+        return;
+      }
+      const { transitionPlan: plan, isPlaying, isCrossfading, crossfadeCurve } = get();
+      const { outgoing, incoming } = selectDecks(get());
+      if (!plan || isCrossfading || !outgoing.track || !incoming.track) return;
+
+      get().pause();
+      set({ isPreviewing: true });
+      const [from, to] = await Promise.all([getTrim(outgoing.track), getTrim(incoming.track)]);
+      if (!get().isPreviewing) return;
+      await audioEngine.preview.play({
+        from: outgoing.track,
+        to: incoming.track,
+        plan,
+        trims: { from, to },
+        curve: crossfadeCurve,
+      });
+      // Stopped by hand, or because something else started playing
+      if (!get().isPreviewing) return;
+      set({ isPreviewing: false });
+      if (isPlaying) await get().play();
+    },
+
+    setMixApproved: (approved) => set({ approvedMix: approved ? mixKey(get()) : null }),
+
+    chooseNext: async (track) => {
+      await get().insertAsNextTrack(track);
+      if (selectDecks(get()).incoming.track?.id === track.id) get().setMixApproved(true);
     },
 
     setBassManagement: (bassManagement) => setPreference({ bassManagement }, true),

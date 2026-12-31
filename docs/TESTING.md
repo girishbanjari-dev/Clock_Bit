@@ -20,6 +20,9 @@ Testing is split across frontend unit/integration testing, Web Audio engine veri
 | `test_production_hardening.py` | Production Hardening | Path traversal storage guards, extension security, equal-power energy conservation ($\cos^2 + \sin^2 = 1$), extreme BPM handling |
 | `test_automix.py` | AutoMix | Beat grid accuracy, blend planning, bass swap, mix profile cache |
 | `test_imports_and_vocals.py` | Imports & Vocals | One analysis at a time, simultaneous duplicate uploads, restart recovery, storage containment, mixing around the singing |
+| `test_database_and_scale.py` | Database & Scale | Upgrading an old library, backups, failed upgrades, big libraries, full disk, oversized uploads |
+| `test_deck_view.py` | DJ Decks | Waveform bands, beat grids, deck view caching, rating transitions |
+| `test_music_analysis.py` | Music Analysis | Vocal model inputs, silence and mono files, section boundaries, energy, phrase alignment, blend scores, upgrading older analyses |
 | `test_transition_types.py` | Loudness & Transitions | BS.1770 reference tone, loudness trim, choice of transition type, quiet intros and endings |
 | `test_regressions.py` | Fixed Bugs | Recommendations, smart shuffle, lyrics caching and overrides, playlist counts, interrupted analysis |
 
@@ -39,7 +42,7 @@ pytest -v
 
 ## Frontend Testing & Verification
 
-- **Audio Tests**: `npm test` runs the peak limiter and blend fitting tests in `frontend/tests/` with Node's built-in runner (Node 22.18 or newer).
+- **Audio Tests**: `npm test` runs the peak limiter, blend fitting, beat line, library filter and long list tests in `frontend/tests/` with Node's built-in runner (Node 22.18 or newer).
 - **TypeScript Typechecking**: `tsc -b` for strict type enforcement across all stores, audio engines, and UI components.
 - **Production Bundling**: `vite build` for asset compression, tree-shaking, and CSS compilation.
 - **Audio Engine Safety**:

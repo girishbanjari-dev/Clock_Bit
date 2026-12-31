@@ -4,10 +4,11 @@
  * How well the two loaded songs fit together, and how they will be mixed.
  */
 
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight, Headphones, Loader2, Square } from 'lucide-react';
 import { selectDecks, usePlayerStore } from '../../stores/usePlayerStore';
 import type { TransitionPlan } from '../../types';
-import { formatTime, scoreTone } from '../../utils/format';
+import { formatTime, scoreTone, transitionLabel } from '../../utils/format';
+import { Button } from '../common/Button';
 import { SegmentedControl } from '../common/SegmentedControl';
 
 const STYLES = [
@@ -26,6 +27,7 @@ const FACTORS: { key: keyof TransitionPlan['scores']; label: string }[] = [
 
 function PlanDetails({ plan }: { plan: TransitionPlan }) {
   const facts = [
+    { label: 'Type', value: transitionLabel(plan.transition_type) },
     { label: 'Starts at', value: formatTime(plan.outgoing_start_cue) },
     { label: 'Length', value: plan.beats ? `${plan.beats} beats, ${Math.round(plan.duration)}s` : `${Math.round(plan.duration)}s` },
     { label: 'Key', value: `${plan.camelot_outgoing} → ${plan.camelot_incoming}` },
@@ -87,6 +89,9 @@ function PlanDetails({ plan }: { plan: TransitionPlan }) {
 export function TransitionPlanCard() {
   const plan = usePlayerStore((s) => s.transitionPlan);
   const isPlanning = usePlayerStore((s) => s.isPlanning);
+  const isPreviewing = usePlayerStore((s) => s.isPreviewing);
+  const isCrossfading = usePlayerStore((s) => s.isCrossfading);
+  const togglePreview = usePlayerStore((s) => s.togglePreview);
   const mixingStyle = usePlayerStore((s) => s.mixingStyle);
   const setMixingStyle = usePlayerStore((s) => s.setMixingStyle);
   const from = usePlayerStore((s) => selectDecks(s).outgoing.track);
@@ -105,7 +110,19 @@ export function TransitionPlanCard() {
             </p>
           )}
         </div>
-        <SegmentedControl label="Transition style" options={STYLES} value={mixingStyle} onChange={setMixingStyle} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!plan || isCrossfading}
+            aria-pressed={isPreviewing}
+            onClick={() => void togglePreview()}
+          >
+            {isPreviewing ? <Square size={13} fill="currentColor" /> : <Headphones size={14} />}
+            {isPreviewing ? 'Stop preview' : 'Preview mix'}
+          </Button>
+          <SegmentedControl label="Transition style" options={STYLES} value={mixingStyle} onChange={setMixingStyle} />
+        </div>
       </div>
 
       {plan ? (

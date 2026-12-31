@@ -18,6 +18,8 @@ export class AudioDeck {
   public effects: DeckEffects;
   /** Evens out how loud songs are. */
   public trimGain: GainNode;
+  /** The deck's own volume fader. */
+  public volumeGain: GainNode;
   private context: AudioContext;
 
   private _currentTrack: Track | null = null;
@@ -52,18 +54,20 @@ export class AudioDeck {
     // 3. Create Filter & Echo, and the loudness trim
     this.effects = new DeckEffects(this.context);
     this.trimGain = this.context.createGain();
+    this.volumeGain = this.context.createGain();
 
-    // Connect chain: Source -> EQ (low->mid->high) -> Filter -> Trim (-> Echo)
+    // Connect chain: Source -> EQ (low->mid->high) -> Filter -> Trim -> Volume (-> Echo)
     source.connect(this.eq.inputNode);
     this.eq.outputNode.connect(this.effects.input);
     this.effects.input.connect(this.trimGain);
-    this.trimGain.connect(this.effects.echoInput);
+    this.trimGain.connect(this.volumeGain);
+    this.volumeGain.connect(this.effects.echoInput);
 
     this.setupListeners();
   }
 
   public get outputNode(): AudioNode {
-    return this.trimGain;
+    return this.volumeGain;
   }
 
   public get currentTrack(): Track | null {
@@ -144,7 +148,7 @@ export class AudioDeck {
     if (!this._currentTrack) return;
     this._currentTrack = null;
     this._pendingSeek = null;
-    this.audio.pause();
+    this.pause();
     this.audio.removeAttribute('src');
     this.audio.load();
   }
@@ -261,8 +265,9 @@ export class AudioDeck {
     else gain.setValueAtTime(target, now);
   }
 
+  /** Set the deck's volume fader, from 0 to 1. */
   public setVolume(volume: number): void {
     const clamped = Math.max(0, Math.min(1, volume));
-    this.audio.volume = clamped;
+    this.volumeGain.gain.setTargetAtTime(clamped, this.context.currentTime, 0.015);
   }
 }

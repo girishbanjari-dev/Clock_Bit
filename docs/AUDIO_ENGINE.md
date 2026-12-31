@@ -27,7 +27,7 @@ The AutoMix AI playback architecture centers on a browser-based dual-deck Web Au
 
 ## 2. Transitions
 
-The backend analyzes each song once (`mix_profile.py`): precise tempo and bar lines at both ends, where it starts, calms down and ends, and how loud it is. `automix.py` then picks a transition for each pair:
+The backend analyzes each song once (`mix_profile.py`): precise tempo and bar lines at both ends, where it starts, calms down and ends, how loud and lively it is, when it is sung, and its sections. `automix.py` then picks a transition for each pair:
 
 | Type | Used when | What happens |
 |---|---|---|
@@ -37,17 +37,47 @@ The backend analyzes each song once (`mix_profile.py`): precise tempo and bar li
 | `echo` | Tempos don't match, and the next song opens strongly | The song stops on a bar line and echoes away |
 | `soft_fade` | Anything else | A short fade |
 
-Songs that open quietly are laid over the outgoing song, which stays up longer (`overlay`). When synced lyrics are saved for a song, the start and length are chosen to avoid singing.
+Songs that open quietly are laid over the outgoing song, which stays up longer (`overlay`). The start and length are chosen to avoid singing, using synced lyrics where there are any and the vocal detector otherwise. Songs that clearly move in four-bar phrases are mixed on a phrase line.
+
+### Playback modes
+| Mode | What happens at the end of a song |
+|---|---|
+| Normal | The next song starts, without mixing |
+| Assisted | The next mix is suggested, and only played if the listener approves it |
+| AutoMix | The next song is mixed in |
+| AI DJ | As AutoMix, and new songs are chosen when the queue runs out |
+
+A preview plays on a separate pair of decks (`MixPreview.ts`), so it never moves the real ones.
 
 ### Beat lock
 Audio elements start and seek with an unpredictable delay, so the incoming song starts silently, is moved into place by seeking, and is then steered with speed changes of at most 2.5%.
 
 ### Known limits
 - Bar lines are estimated, and can be off by a beat in some songs.
-- Songs without synced lyrics are mixed without knowing where the singing is.
+- The vocal detector is wrong about a quarter of instrumental moments, most often in Hindi film songs with a lead instrument. It has not been tested on songs without any singing.
 
 ---
 
-## 3. Transition Scoring Formula
+## 3. Music Analysis
+
+Everything here is signal processing with fixed rules, except the vocal detector, which is a small trained model. The figures come from a library of 99 pop, dance and Hindi film songs, 30 of them with synced lyrics to compare against.
+
+| What | How | Checked against | Result |
+|---|---|---|---|
+| Singing | Logistic regression on timbre, stereo width and tonality (`vocal_detector.py`) | Lyric timing, on songs the model had not seen | Finds 84% of sung and 73% of instrumental moments |
+| Sections | Changes in sound and level, on bar lines (`phrase_classifier.py`) | Where lyrics start repeating or pause | 56% of changes found within 2.5 s, 25% by chance |
+| Chorus or verse | Loudness and repetition | Repeated lyric lines | 61% of repeated lines called chorus, and 39% of other lines: for display only |
+| Key | Krumhansl-Schmuckler (`key_detector.py`) | 33 well-known songs | 28 right or the relative key |
+| Energy | Level, brightness and rhythm, 0-100 (`energy_analyzer.py`) | 26 clearly calm or lively songs | Ranks 96% of pairs correctly |
+
+To retrain the vocal detector once more songs have synced lyrics, run this from `backend/`. Without `--save` it only reports:
+
+```powershell
+.\.venv\Scripts\python ..\scripts\train_vocal_model.py --save
+```
+
+---
+
+## 4. Transition Scoring Formula
 
 $$\text{Transition Score} = 0.25 \times \text{BPM} + 0.20 \times \text{Key} + 0.25 \times \text{Phrase} + 0.15 \times \text{Energy} + 0.15 \times \text{Vocal}$$

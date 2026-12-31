@@ -14,7 +14,7 @@ def test_vocal_activity_detection():
     # Synthetic signal: 1000 Hz tone (vocal band) + low noise
     y_vocal = (0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
 
-    res = detect_vocal_activity(y_vocal, sr, frame_length_sec=0.5)
+    res = detect_vocal_activity(y_vocal, sr)
 
     assert "vocal_density" in res
     assert 0.0 <= res["vocal_density"] <= 1.0
